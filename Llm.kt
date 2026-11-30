@@ -29,6 +29,10 @@ object Llm {
     private var engine: Engine? = null
     private var conv: Conversation? = null
     private var liveSig = ""
+    private var liveSession: String? = null     // «клиент|настройки» владельца текущего диалога
+    private var liveSeq = 0                      // сколько запросов выполнено в этой сессии
+    private var lastCalls: Map<String, String> = emptyMap()
+    @Volatile private var lastNote = ""
     private var worker: Thread? = null
 
     // ---------- рабочий поток ----------
@@ -56,7 +60,8 @@ object Llm {
             var ok = true
             try {
                 synchronized(runLock) { run(job) }
-                ServerLog.add("${job.client.name}: ответ за ${"%.1f".format((System.currentTimeMillis() - now) / 1000.0)} с")
+                ServerLog.add("${job.client.name}: ответ за ${"%.1f".format((System.currentTimeMillis() - now) / 1000.0)} с " +
+                    "(в очереди ${"%.1f".format((now - job.created) / 1000.0)} с; $lastNote)")
             } catch (e: BadReq) {
                 ok = false
                 job.events.add(Ev.Err(e.code, e.message ?: "ошибка запроса"))
@@ -64,7 +69,13 @@ object Llm {
                 ok = false
                 synchronized(runLock) { dropConv() }
                 ServerLog.add("${job.client.name}: ошибка ${t.message}")
-                job.events.add(Ev.Err(500, "ошибка модели: ${t.message}"))
+                val m = t.message ?: ""
+                if (m.contains("embedding buffer") || m.contains("state entries") || m.contains("Task failed")) {
+                    // переполнение окна: клиент по этому коду сожмёт контекст и повторит запрос
+                    job.events.add(Ev.Err(400, "context_length_exceeded: $m"))
+                } else {
+                    job.events.add(Ev.Err(500, "ошибка модели: $m"))
+                }
             } finally {
                 Queue.record(job.client.name, ok, now - job.created)
                 Queue.running = null
@@ -77,6 +88,7 @@ object Llm {
         runCatching { conv?.close() }
         conv = null
         liveSig = ""
+        liveSession = null
     }
 
     private fun run(job: Job) {
@@ -84,37 +96,59 @@ object Llm {
         val req = job.req
         val msgs = req.msgs
 
-        // Хвост из сообщений tool — это результаты инструментов, иначе последнее сообщение user.
-        var i = msgs.size
-        while (i > 0 && msgs[i - 1].role == "tool") i--
-        val liveTools = msgs.subList(i, msgs.size)
+        val sessKey = req.session?.takeIf { it.isNotBlank() }?.let { it + "|" + (req.conf ?: "") }
+        if (req.delta && (conv == null || sessKey == null || sessKey != liveSession || req.seq != liveSeq)) {
+            throw BadReq(409, "session_lost: диалог на сервере сменился или сброшен, пришлите полную историю")
+        }
+
         val hist: List<Msg>
         val live: List<Msg>
-        if (liveTools.isNotEmpty()) {
-            hist = msgs.subList(0, i)
-            live = liveTools
-        } else {
-            if (msgs.isEmpty() || msgs.last().role != "user") {
+        val toolTurn: Boolean
+        if (req.delta) {
+            // Продолжение: диалог уже у сервера, прислано только новое (реплика или результаты инструментов)
+            if (msgs.isEmpty()) throw BadReq(400, "в режиме delta нужны новые сообщения")
+            hist = emptyList()
+            toolTurn = msgs.all { it.role == "tool" }
+            if (!toolTurn && msgs.last().role != "user") {
                 throw BadReq(400, "последнее сообщение должно быть от user или tool")
             }
-            hist = msgs.dropLast(1)
-            live = listOf(msgs.last())
+            live = if (toolTurn) msgs else listOf(msgs.last())
+        } else {
+            // Хвост из сообщений tool — это результаты инструментов, иначе последнее сообщение user.
+            var i = msgs.size
+            while (i > 0 && msgs[i - 1].role == "tool") i--
+            val liveTools = msgs.subList(i, msgs.size)
+            toolTurn = liveTools.isNotEmpty()
+            if (toolTurn) {
+                hist = msgs.subList(0, i)
+                live = liveTools
+            } else {
+                if (msgs.isEmpty() || msgs.last().role != "user") {
+                    throw BadReq(400, "последнее сообщение должно быть от user или tool")
+                }
+                hist = msgs.dropLast(1)
+                live = listOf(msgs.last())
+            }
         }
 
         val conf = Convert.confKey(req)
         val histKeys = hist.map { Convert.key(it) }
         val liveKeys = live.map { Convert.key(it) }
         val reqSig = conf + "#" + histKeys.joinToString(",")
-        val hit = conv != null && reqSig == liveSig
+        val hit = if (req.delta) true else (conv != null && reqSig == liveSig)
+        lastNote = when {
+            req.delta -> "продолжение диалога"
+            hit -> "кэш диалога попал"
+            else -> "диалог пересобран, в истории ${hist.size} сообщ."
+        }
         if (!hit) {
             dropConv()
             conv = e.createConversation(Convert.config(req, hist))
         }
         val c = conv!!
         liveSig = ""    // пока идёт запрос, кэш недействителен
-
-        val toolTurn = liveTools.isNotEmpty()
-        val names = hist.flatMap { it.toolCalls }.associate { it.id to it.name }
+        liveSession = null
+        val names = if (req.delta) lastCalls else hist.flatMap { it.toolCalls }.associate { it.id to it.name }
         val useFlow = !toolTurn && req.stream && (req.tools.isEmpty() || Cfg.streamTools(App.instance))
         val text = StringBuilder()
         val calls = ArrayList<TC>()
@@ -162,7 +196,10 @@ object Llm {
         val aKey = Convert.key(Msg("assistant",
             if (text.isBlank()) emptyList() else listOf(Part("text", text.toString().trim(), null)),
             calls, null))
-        liveSig = conf + "#" + (histKeys + liveKeys + aKey).joinToString(",")
+        liveSig = if (req.delta) "" else conf + "#" + (histKeys + liveKeys + aKey).joinToString(",")
+        liveSession = sessKey
+        liveSeq = if (req.delta) req.seq + 1 else 1
+        lastCalls = calls.associate { it.id to it.name }
         job.events.add(Ev.Done(finish, pt, ct))
     }
 
@@ -253,7 +290,10 @@ object Llm {
 
     suspend fun download(ctx: Context) {
         val file = Cfg.modelFile(ctx)
-        if (file.exists()) { status.value = "модель уже скачана"; return }
+        if (file.exists()) {
+            if (!ready) runCatching { init(ctx) }
+            return
+        }
         if (Dl.running) return
         Dl.running = true
         try {
