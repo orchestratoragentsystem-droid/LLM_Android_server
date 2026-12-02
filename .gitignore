@@ -7,3 +7,4 @@ local.properties
 captures/
 *.litertlm
 *.apk
+app/src/main/assets/vosk-*.zip
