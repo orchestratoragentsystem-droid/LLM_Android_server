@@ -191,6 +191,7 @@ object Llm {
         val finish = if (calls.isNotEmpty()) "tool_calls" else "stop"
         val pt = Convert.estimate(req)
         val ct = (text.length + calls.sumOf { it.name.length + it.args.length }) / 3 + 1
+        lastNote = "$lastNote; запрос ≈$pt ток., ответ ≈$ct ток."
 
         // Как этот ответ вернётся от клиента в следующем запросе: по этому отпечатку находим кэш
         val aKey = Convert.key(Msg("assistant",
@@ -236,6 +237,10 @@ object Llm {
                 val msg = "готова (окно $w ток.)"
                 status.value = msg
                 ServerLog.add("модель $msg")
+                // Прогрев: первый вызов читает веса с диска и компилирует ядра, поэтому делаем его сами
+                status.value = "прогреваю модель…"
+                withContext(Dispatchers.Default) { synchronized(runLock) { warmUp(eng) } }
+                status.value = msg
                 return@withLock msg
             } catch (t: Throwable) {
                 last = t
@@ -245,6 +250,25 @@ object Llm {
         sp.edit().putInt("win_trying", 0).apply()
         status.value = "ошибка загрузки: ${last?.message}"
         throw last ?: IllegalStateException("не удалось загрузить модель")
+    }
+
+    private fun warmUp(e: Engine) {
+        try {
+            val t0 = System.currentTimeMillis()
+            val c = e.createConversation(ConversationConfig(
+                systemInstruction = Contents.of("Отвечай одним словом."),
+                automaticToolCalling = false,
+                samplerConfig = SamplerConfig(topK = 40, topP = 0.95, temperature = 0.7),
+            ))
+            try {
+                c.sendMessage(Contents.of(Content.Text("Привет")))
+            } finally {
+                runCatching { c.close() }
+            }
+            ServerLog.add("прогрев модели занял ${"%.1f".format((System.currentTimeMillis() - t0) / 1000.0)} с")
+        } catch (t: Throwable) {
+            ServerLog.add("прогрев не удался: ${t.message}")
+        }
     }
 
     private fun openEngine(ctx: Context, file: File, window: Int): Engine {

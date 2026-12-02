@@ -140,8 +140,7 @@ object Tokens {
     /** Промпт + описания всех включённых инструментов. */
     fun overhead(ctx: Context): Int =
         Settings.effectivePrompt(ctx).length / 3 +
-            (if (Settings.toolsOn(ctx)) 900 else 100) +
-            McpManager.tokenCost(ctx)
+            ToolRegistry.enabled(ctx).sumOf { (it.description.length + it.params.toString().length) / 3 + 10 }
 
     fun of(ctx: Context, m: ChatMsg): Int {
         if (m.role !in CTX_ROLES) return 0
