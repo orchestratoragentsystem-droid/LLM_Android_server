@@ -1,6 +1,8 @@
 name: Build APK
+
 on:
   push:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
@@ -8,65 +10,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Check keystore
-        shell: bash
-        run: |
-          if [ ! -f debug.keystore ]; then
-            echo "::warning title=keystore::debug.keystore not found: APKs will be signed with a random key and will not update over installed apps. Run the Make keystore workflow first."
-          fi
-      - uses: actions/setup-java@v5
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: 17
-      - name: Accept Android licenses
-        shell: bash
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-      - name: Install Gradle 8.7
-        shell: bash
-        run: |
-          wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip
-          unzip -q gradle-8.7-bin.zip -d "$HOME"
-          echo "$HOME/gradle-8.7/bin" >> "$GITHUB_PATH"
-      - name: Fetch speech model (build time only)
-        shell: bash
-        run: |
-          mkdir -p app/src/main/assets
-          if wget -q -O app/src/main/assets/vosk-model-small-ru-0.22.zip https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip; then
-            echo "speech model added to the APK"
-          else
-            rm -f app/src/main/assets/vosk-model-small-ru-0.22.zip
-            echo "::warning title=vosk::speech model was not downloaded and will not be bundled"
-          fi
-      - name: Build
-        shell: bash
-        run: gradle assembleDebug --stacktrace > build.log 2>&1
-      - name: Show error
-        if: failure()
-        shell: bash
-        run: |
-          if [ ! -f build.log ]; then
-            echo "::error title=Gradle::build.log not created"
-            exit 0
-          fi
-          txt=$(grep -nE "^e: |Caused by|OutOfMemory|incompatible|Unresolved|Internal compiler error|metadata|Exception:" build.log | grep -v "org.gradle" | head -25)
-          [ -z "$txt" ] && txt=$(tail -n 40 build.log)
-          msg=$(echo "$txt" | cut -c1-300 | head -c 3500 | sed ':a;N;$!ba;s/\n/%0A/g')
-          echo "::error title=Kotlin::$msg"
-      - name: Verify APKs (size, zip integrity, signer)
-        if: always()
-        shell: bash
-        run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          out=""
-          for f in app/build/outputs/apk/debug/*.apk server/build/outputs/apk/debug/*.apk watcher/build/outputs/apk/debug/*.apk; do
-            [ -f "$f" ] || continue
-            size=$(du -h "$f" | cut -f1)
-            zipok=$(unzip -tq "$f" 2>&1 | tail -1)
-            sig=$("$BT/apksigner" verify --print-certs "$f" 2>&1 | grep -E "certificate SHA-256|Verifies|DOES NOT" | head -3 | tr '\n' ' ')
-            out="$out$f | $size | $zipok | $sig%0A"
-          done
-          echo "::notice title=apk::$out"
-      - uses: actions/upload-artifact@v4
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build with Gradle
+        run: ./gradlew assembleDebug
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
         with:
           name: apks
           path: |
