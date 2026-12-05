@@ -58,7 +58,7 @@ jobs:
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           out=""
-          for f in app/build/outputs/apk/debug/*.apk server/build/outputs/apk/debug/*.apk; do
+          for f in app/build/outputs/apk/debug/*.apk server/build/outputs/apk/debug/*.apk watcher/build/outputs/apk/debug/*.apk; do
             [ -f "$f" ] || continue
             size=$(du -h "$f" | cut -f1)
             zipok=$(unzip -tq "$f" 2>&1 | tail -1)
@@ -72,3 +72,4 @@ jobs:
           path: |
             app/build/outputs/apk/debug/*.apk
             server/build/outputs/apk/debug/*.apk
+            watcher/build/outputs/apk/debug/*.apk
