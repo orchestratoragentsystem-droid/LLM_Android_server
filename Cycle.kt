@@ -1,0 +1,204 @@
+package com.example.camwatch
+
+import android.content.Context
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Один проход наблюдения: снимает кадры, отправляет серверу вместе с промптом камеры,
+ * разбирает ответ (ДА/НЕТ и/или инструменты alarm и all_clear) и включает сигналы.
+ * Камеры с одной группой уходят одним запросом.
+ */
+object Cycle {
+    private val lock = Any()
+
+    private const val SYSTEM = "Ты — система видеонаблюдения. Тебе присылают кадры с камер и вопрос по каждой камере. " +
+        "Отвечай только по тому, что видно на кадрах, ничего не выдумывай. " +
+        "На каждую камеру дай одну строку: «имя камеры: ДА» или «имя камеры: НЕТ», затем через тире коротко " +
+        "(до 12 слов), что видишь. Если есть прежние проверки, учитывай их и можешь отметить, что изменилось."
+    private const val TOOLS_HINT = " Дополнительно: если по условию камеры нужна тревога, вызови инструмент alarm " +
+        "(camera, reason); если всё спокойно, вызови инструмент all_clear (camera, note). " +
+        "Условие тревоги указано в вопросе к камере."
+
+    private val yn = Regex("(?<![\\p{L}])(да|нет)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+
+    fun runDue(ctx: Context): String = synchronized(lock) { run(ctx, null) }
+    fun runNow(ctx: Context, camId: String): String = synchronized(lock) { run(ctx, camId) }
+
+    private fun run(ctx: Context, only: String?): String {
+        val now = System.currentTimeMillis()
+        val all = Cams.all(ctx)
+        val groups: List<List<Camera>> = if (only != null) {
+            listOfNotNull(all.firstOrNull { it.id == only }?.let { listOf(it) })
+        } else {
+            val active = all.filter { it.enabled }
+            val due = active.filter { it.nextAt <= now }.map { it.groupKey() }.toSet()
+            active.filter { it.groupKey() in due }.groupBy { it.groupKey() }.values.toList()
+        }
+        if (groups.isEmpty()) return "нечего проверять"
+        val sb = StringBuilder()
+        for (g in groups) {
+            try {
+                sb.append(processGroup(ctx, g)).append('\n')
+            } catch (t: Throwable) {
+                val retry = System.currentTimeMillis() + minOf(g.minOf { it.intervalMin }, 5) * 60_000L
+                for (c in g) fail(ctx, c, t.message ?: t.toString(), retry)
+                sb.append("ошибка: ${t.message}\n")
+            }
+        }
+        return sb.toString().trim()
+    }
+
+    private fun text(t: String) = JSONObject().put("type", "text").put("text", t)
+
+    private fun image(b: ByteArray) = JSONObject().put("type", "image_url").put("image_url",
+        JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(b, Base64.NO_WRAP)))
+
+    private fun tool(name: String, desc: String, second: String) = JSONObject().put("type", "function").put("function",
+        JSONObject().put("name", name).put("description", desc).put("parameters",
+            JSONObject().put("type", "object")
+                .put("properties", JSONObject()
+                    .put("camera", JSONObject().put("type", "string").put("description", "camera name"))
+                    .put(second, JSONObject().put("type", "string").put("description", "short text")))
+                .put("required", JSONArray().put("camera"))))
+
+    private fun toolsJson() = JSONArray()
+        .put(tool("alarm", "Raise an alarm for a camera", "reason"))
+        .put(tool("all_clear", "Report that everything is fine on a camera", "note"))
+
+    private fun verdict(s: String): String? =
+        yn.find(s)?.value?.lowercase()?.let { if (it == "да") "yes" else "no" }
+
+    /** Строка ответа, относящаяся к камере (для запросов с несколькими камерами). */
+    private fun lineFor(reply: String, name: String): String? {
+        val n = name.trim().lowercase()
+        return reply.lines().map { it.trim().trimStart('*', '-', '•', ' ') }
+            .firstOrNull { it.lowercase().replace("«", "").replace("»", "").startsWith(n) }
+    }
+
+    private fun label(d: String) = when (d) {
+        "alarm" -> "ТРЕВОГА"
+        "ok" -> "норма"
+        "unclear" -> "ответ неясен"
+        else -> "ошибка"
+    }
+
+    private fun fail(ctx: Context, c: Camera, msg: String, retryAt: Long) {
+        val t = System.currentTimeMillis()
+        Cams.update(ctx, c.id) {
+            it.lastDecision = "error"
+            it.lastAnswer = msg.take(200)
+            it.lastAt = t
+            it.nextAt = retryAt
+        }
+        EventLog.add(ctx, Entry(t, c.name, msg.take(200), "error", ""))
+    }
+
+    private fun processGroup(ctx: Context, members: List<Camera>): String {
+        val key = members.first().groupKey()
+        val interval = members.minOf { it.intervalMin }.coerceIn(1, 1440)
+        val retry = System.currentTimeMillis() + minOf(interval, 5) * 60_000L
+
+        val captured = ArrayList<Pair<Camera, List<ByteArray>>>()
+        for (c in members) {
+            try {
+                captured += c to Capture.frames(ctx, c)
+            } catch (t: Throwable) {
+                fail(ctx, c, "кадр не получен: ${t.message}", retry)
+            }
+        }
+        if (captured.isEmpty()) return "кадры не получены"
+
+        val lead = captured.first().first
+        val useTools = Prefs.bool(ctx, "tools_mode", true)
+        val msgs = JSONArray()
+        msgs.put(JSONObject().put("role", "system").put("content", SYSTEM + if (useTools) TOOLS_HINT else ""))
+
+        // память «авто-чата»: последние отправки этой камеры или группы
+        for (h in Hist.last(ctx, key, lead.ctxN)) {
+            val parts = JSONArray().put(text("Предыдущая проверка в ${h.t}."))
+            if (lead.ctxImages && h.th.isNotEmpty()) {
+                val f = Thumbs.file(ctx, h.th)
+                if (f.exists()) parts.put(image(f.readBytes()))
+            }
+            msgs.put(JSONObject().put("role", "user").put("content", parts))
+            msgs.put(JSONObject().put("role", "assistant").put("content", h.a.ifBlank { "(без текста)" }))
+        }
+
+        val parts = JSONArray()
+        for ((c, fr) in captured) {
+            val cond = when (c.alarmOn) {
+                "yes" -> "Тревога, если ответ ДА."
+                "no" -> "Тревога, если ответ НЕТ."
+                else -> "Тревогу не поднимай, только отвечай."
+            }
+            parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} $cond" +
+                if (fr.size > 1) " Ниже ${fr.size} кадров подряд." else ""))
+            fr.forEach { parts.put(image(it)) }
+        }
+        parts.put(text(if (captured.size > 1) "Ответь по строке на каждую камеру."
+        else "Ответь: ДА или НЕТ и коротко что видишь."))
+        msgs.put(JSONObject().put("role", "user").put("content", parts))
+
+        val reply = Server.ask(ctx, key, msgs, if (useTools) toolsJson() else null)
+
+        val alarms = HashMap<String, String>()
+        val clears = HashSet<String>()
+        for ((name, args) in reply.calls) {
+            val o = try { JSONObject(args) } catch (_: Throwable) { JSONObject() }
+            val cam = o.optString("camera").trim().lowercase()
+            if (name == "alarm") alarms[cam] = o.optString("reason")
+            else if (name == "all_clear") clears += cam
+        }
+
+        val single = captured.size == 1
+        val tNow = System.currentTimeMillis()
+        val summary = StringBuilder()
+        var firstThumb = ""
+        for ((c, fr) in captured) {
+            val nameKey = c.name.trim().lowercase()
+            val line = if (single) reply.text.trim() else (lineFor(reply.text, c.name) ?: "")
+            val v = verdict(if (single) line else line.replace(c.name, "", ignoreCase = true))
+            val toolAlarm = if (single) alarms.isNotEmpty() else alarms.containsKey(nameKey)
+            val toolClear = if (single) clears.isNotEmpty() else clears.contains(nameKey)
+            val textAlarm = when (c.alarmOn) {
+                "yes" -> v == "yes"
+                "no" -> v == "no"
+                else -> false
+            }
+            // тревога, если её назвал инструмент или ответ совпал с условием камеры (лучше лишняя тревога)
+            val decision = when {
+                toolAlarm || textAlarm -> "alarm"
+                v == null && !toolClear -> "unclear"
+                else -> "ok"
+            }
+            val toolReason = (if (single) alarms.values.firstOrNull() else alarms[nameKey]).orEmpty()
+            val shown = line.ifBlank { reply.text.trim().ifBlank { "(модель ответила только инструментом)" } }
+            val reason = toolReason.ifBlank { shown }
+            val th = Thumbs.save(ctx, fr.first())
+            if (firstThumb.isEmpty()) firstThumb = th
+            Cams.update(ctx, c.id) {
+                it.lastAnswer = shown.take(300)
+                it.lastAt = tNow
+                it.lastDecision = decision
+                it.lastThumb = th
+                it.nextAt = tNow + interval * 60_000L
+            }
+            EventLog.add(ctx, Entry(tNow, c.name, shown.take(300), decision, th))
+            when (decision) {
+                "alarm" -> Signals.alarm(ctx, c, reason, fr.first())
+                "ok" -> Signals.ok(ctx, c)
+            }
+            summary.append("${c.name}: ${label(decision)}; ")
+        }
+        val histText = reply.text.trim().ifBlank {
+            reply.calls.joinToString("; ") { "${it.first} ${it.second}" }
+        }
+        Hist.push(ctx, key, HistItem(SimpleDateFormat("HH:mm", Locale.US).format(Date()), histText.take(400), firstThumb))
+        return summary.toString().trim()
+    }
+}

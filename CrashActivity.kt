@@ -1,4 +1,4 @@
-package com.example.agent
+package com.example.camwatch
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -12,14 +12,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
-/** Показывает ошибку, из-за которой упало приложение. Живёт в отдельном процессе (:crash). */
+/** Показывает ошибку, из-за которой упало приложение (отдельный процесс :crash). */
 class CrashActivity : AppCompatActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         title = "Приложение упало"
         val trace = intent.getStringExtra("trace") ?: "нет данных"
         val d = resources.displayMetrics.density
-
         val tv = TextView(this).apply {
             text = trace
             textSize = 11f
@@ -37,18 +36,10 @@ class CrashActivity : AppCompatActivity() {
             }
         })
         col.addView(Button(this).apply {
-            text = "Поделиться"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, trace), "Отправить ошибку"))
-            }
-        })
-        col.addView(Button(this).apply {
             text = "Открыть приложение снова"
             isAllCaps = false
             setOnClickListener {
-                startActivity(Intent(this@CrashActivity, ChatActivity::class.java)
+                startActivity(Intent(this@CrashActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
                 finish()
             }
