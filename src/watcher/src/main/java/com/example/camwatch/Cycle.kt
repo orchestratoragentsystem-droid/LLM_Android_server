@@ -84,7 +84,7 @@ object Cycle {
     private fun sec(ms: Long) = String.format(Locale.US, "%.1f", ms / 1000.0).replace('.', ',')
 
     /** Замер: сколько ушло на кадры, на запрос, и данные сервера (очередь, работа модели, режим диалога). */
-    private fun stats(capMs: Long, askMs: Long, t: JSONObject?): String {
+    private fun stats(capMs: Long, askMs: Long, t: JSONObject?, mem: String): String {
         val sb = StringBuilder("⏱ кадры ${sec(capMs)} с · запрос ${sec(askMs)} с")
         if (t != null) {
             sb.append(" (очередь ${sec(t.optLong("queue_ms"))} с, модель ${sec(t.optLong("run_ms"))} с")
@@ -96,6 +96,7 @@ object Cycle {
             }
             sb.append(")")
         }
+        sb.append(" · ").append(mem)
         return sb.toString()
     }
 
@@ -140,9 +141,19 @@ object Cycle {
         msgs.put(JSONObject().put("role", "system").put("content", SYSTEM + if (useTools) TOOLS_HINT else ""))
 
         // память «авто-чата»: последние отправки этой камеры или группы
-        for (h in Hist.last(ctx, key, lead.ctxN)) {
+        // Память по умолчанию выключена: каждый запрос одноразовый. Если включена, то на всю группу действует
+        // самый «широкий» режим и наибольшая длина среди её камер.
+        val mem = when {
+            members.any { it.memMode == "frames" } -> "frames"
+            members.any { it.memMode == "answers" } -> "answers"
+            else -> "off"
+        }
+        val keep = if (mem == "off") 0 else members.filter { it.memMode != "off" }.maxOf { it.ctxN }.coerceIn(1, 20)
+        val past = Hist.last(ctx, key, keep)
+        var histFrames = 0
+        for (h in past) {
             val parts = JSONArray().put(text("Предыдущая проверка в ${h.t}."))
-            if (lead.ctxImages) {
+            if (mem == "frames") {
                 var shown = 0
                 for (item in h.th.split('|').filter { it.isNotBlank() }) {
                     if (shown >= 4) break
@@ -151,6 +162,7 @@ object Cycle {
                     if (item.contains('§')) parts.put(text("Камера «${item.substringBefore('§')}», кадр из той проверки:"))
                     parts.put(image(Capture.toModelSize(file.readBytes())))
                     shown++
+                    histFrames++
                 }
             }
             msgs.put(JSONObject().put("role", "user").put("content", parts))
@@ -165,7 +177,7 @@ object Cycle {
                 else -> "Тревогу не поднимай, только отвечай."
             }
             parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} $cond" +
-                if (fr.size > 1) " Ниже ${fr.size} кадров подряд." else ""))
+                if (fr.size > 1) " Ниже ${fr.size} текущих кадров подряд." else " Ниже текущий кадр."))
             fr.forEach { parts.put(image(it.model)) }
         }
         parts.put(text(if (captured.size > 1) "Ответь по строке на каждую камеру."
@@ -174,7 +186,8 @@ object Cycle {
 
         val tAsk0 = SystemClock.elapsedRealtime()
         val reply = Server.ask(ctx, key, msgs, if (useTools) toolsJson() else null)
-        val statsText = stats(capMs, SystemClock.elapsedRealtime() - tAsk0, reply.timings)
+        val memInfo = if (mem == "off") "память: нет" else "память: прошлых проверок ${past.size}, кадров $histFrames"
+        val statsText = stats(capMs, SystemClock.elapsedRealtime() - tAsk0, reply.timings, memInfo)
 
         val alarms = HashMap<String, String>()
         val clears = HashSet<String>()
@@ -230,7 +243,7 @@ object Cycle {
         val histText = reply.text.trim().ifBlank {
             reply.calls.joinToString("; ") { "${it.first} ${it.second}" }
         }
-        Hist.push(ctx, key, HistItem(SimpleDateFormat("HH:mm", Locale.US).format(Date()), histText.take(400), refs.joinToString("|")))
+        if (mem != "off") Hist.push(ctx, key, HistItem(SimpleDateFormat("HH:mm", Locale.US).format(Date()), histText.take(400), refs.joinToString("|")))
         return summary.toString().trim()
     }
 }

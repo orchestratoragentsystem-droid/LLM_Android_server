@@ -205,6 +205,12 @@ class MainActivity : AppCompatActivity() {
         else -> "JPEG"
     }
 
+    private fun memText(c: Camera) = when (c.memMode) {
+        "answers" -> "ответы, ${c.ctxN} пров."
+        "frames" -> "ответы и кадры, ${c.ctxN} пров."
+        else -> "нет"
+    }
+
     private fun thumbsOf(s: String) = s.split('|').filter { it.isNotBlank() }
 
     private fun thumbBitmap(name: String): Bitmap? {
@@ -270,7 +276,7 @@ class MainActivity : AppCompatActivity() {
         card.addView(head)
         card.addView(Ui.text(this, "${kindText(c)} · каждые ${c.intervalMin} мин · кадров: ${c.frames}" +
             (if (c.group.isNotBlank()) " · группа «${c.group}»" else "") +
-            " · память: ${c.ctxN}", 12f, Ui.MUTED))
+            " · память: ${memText(c)}", 12f, Ui.MUTED))
         card.addView(Ui.text(this, "«${c.prompt.ifBlank { "(промпт не задан)" }}»", 13f, Ui.TEXT).apply {
             setPadding(0, dp(8), 0, dp(8))
         })
@@ -301,11 +307,16 @@ class MainActivity : AppCompatActivity() {
             PopupMenu(this, anchor).apply {
                 menu.add(0, 1, 0, "Изменить")
                 menu.add(0, 2, 1, if (c.enabled) "Выключить" else "Включить")
-                menu.add(0, 3, 2, "Удалить")
+                menu.add(0, 4, 2, "Сбросить память")
+                menu.add(0, 3, 3, "Удалить")
                 setOnMenuItemClickListener {
                     when (it.itemId) {
                         1 -> editCamera(c)
                         2 -> { Cams.update(this@MainActivity, c.id) { x -> x.enabled = !x.enabled }; render(true) }
+                        4 -> {
+                            Hist.clear(this@MainActivity, c.groupKey())
+                            Toast.makeText(this@MainActivity, "Память камеры сброшена", Toast.LENGTH_SHORT).show()
+                        }
                         else -> AlertDialog.Builder(this@MainActivity).setTitle("Удалить «${c.name}»?")
                             .setPositiveButton("Удалить") { _, _ -> Cams.remove(this@MainActivity, c.id); render(true) }
                             .setNegativeButton("Отмена", null).show()
@@ -642,12 +653,17 @@ class MainActivity : AppCompatActivity() {
         lab("Пауза между кадрами, секунд"); val fGap = field(c.gapSec.toString(), number = true)
         lab("Группа (камеры с одинаковой группой уходят одним запросом; пусто — отдельно)")
         val fGroup = field(c.group)
-        lab("Сколько прошлых отправок помнить (0–20). В группе берётся значение первой камеры")
+        lab("Память нужна только если вопрос сравнивает с прошлым, например «это тот же человек, что раньше?». " +
+            "Обычно оставляйте «Нет»: тогда каждый запрос одноразовый.")
+        val mems = listOf("off", "answers", "frames")
+        val sMem = spinner(listOf("Нет: каждый запрос с чистого листа", "Помнить только ответы модели",
+            "Помнить ответы и прошлые кадры (дольше)"), mems.indexOf(c.memMode))
+        form.addView(sMem)
+        lab("Сколько прошлых проверок помнить (1–20). В группе действует наибольшее значение среди её камер")
         val fCtx = field(c.ctxN.toString(), number = true)
-        val cImg = CheckBox(this).apply { text = "Прикладывать к памяти прошлые кадры (дольше)"; isChecked = c.ctxImages }
         val cSig = CheckBox(this).apply { text = "Сигналы этой камеры включены"; isChecked = c.signals }
         val cOn = CheckBox(this).apply { text = "Камера включена"; isChecked = c.enabled }
-        form.addView(cImg); form.addView(cSig); form.addView(cOn)
+        form.addView(cSig); form.addView(cOn)
 
         AlertDialog.Builder(this)
             .setTitle(if (existing == null) "Новая камера" else "Камера «${c.name}»")
@@ -669,8 +685,8 @@ class MainActivity : AppCompatActivity() {
                     t.frames = (fFr.text.toString().toIntOrNull() ?: 1).coerceIn(1, 4)
                     t.gapSec = (fGap.text.toString().toIntOrNull() ?: 3).coerceIn(1, 60)
                     t.group = fGroup.text.toString().trim()
-                    t.ctxN = (fCtx.text.toString().toIntOrNull() ?: 3).coerceIn(0, 20)
-                    t.ctxImages = cImg.isChecked
+                    t.memMode = mems[sMem.selectedItemPosition]
+                    t.ctxN = (fCtx.text.toString().toIntOrNull() ?: 3).coerceIn(1, 20)
                     t.signals = cSig.isChecked
                     t.enabled = cOn.isChecked
                 }
