@@ -18,13 +18,14 @@ class Camera(val id: String) {
     var group = ""             // камеры одной группы уходят на сервер одним запросом
     var signals = true
     var enabled = true
-    var ctxN = 3               // сколько прошлых отправок помнить
-    var ctxImages = false      // прикладывать к памяти прошлые кадры
+    var memMode = "off"        // память: off — каждый запрос с чистого листа, answers — прошлые ответы, frames — ответы и кадры
+    var ctxN = 3               // сколько прошлых проверок помнить (если память включена)
     var nextAt = 0L
     var lastAnswer = ""
     var lastAt = 0L
     var lastDecision = ""      // alarm | ok | unclear | error
     var lastThumb = ""
+    var lastStats = ""         // замер времени последней проверки
 
     fun groupKey() = if (group.isBlank()) id else "g:" + group.trim().lowercase()
 
@@ -32,8 +33,8 @@ class Camera(val id: String) {
         .put("id", id).put("name", name).put("url", url).put("kind", kind).put("prompt", prompt)
         .put("alarmOn", alarmOn).put("intervalMin", intervalMin).put("frames", frames).put("gapSec", gapSec)
         .put("group", group).put("signals", signals).put("enabled", enabled).put("ctxN", ctxN)
-        .put("ctxImages", ctxImages).put("nextAt", nextAt).put("lastAnswer", lastAnswer)
-        .put("lastAt", lastAt).put("lastDecision", lastDecision).put("lastThumb", lastThumb)
+        .put("memMode", memMode).put("nextAt", nextAt).put("lastAnswer", lastAnswer)
+        .put("lastAt", lastAt).put("lastDecision", lastDecision).put("lastThumb", lastThumb).put("lastStats", lastStats)
 
     companion object {
         fun fromJson(o: JSONObject) = Camera(o.getString("id")).apply {
@@ -41,9 +42,9 @@ class Camera(val id: String) {
             prompt = o.optString("prompt"); alarmOn = o.optString("alarmOn", "yes")
             intervalMin = o.optInt("intervalMin", 10); frames = o.optInt("frames", 1); gapSec = o.optInt("gapSec", 3)
             group = o.optString("group"); signals = o.optBoolean("signals", true); enabled = o.optBoolean("enabled", true)
-            ctxN = o.optInt("ctxN", 3); ctxImages = o.optBoolean("ctxImages", false); nextAt = o.optLong("nextAt")
+            ctxN = o.optInt("ctxN", 3); memMode = o.optString("memMode", "off"); nextAt = o.optLong("nextAt")
             lastAnswer = o.optString("lastAnswer"); lastAt = o.optLong("lastAt")
-            lastDecision = o.optString("lastDecision"); lastThumb = o.optString("lastThumb")
+            lastDecision = o.optString("lastDecision"); lastThumb = o.optString("lastThumb"); lastStats = o.optString("lastStats")
         }
     }
 }
@@ -82,7 +83,7 @@ object Cams {
     fun newId() = "c" + java.lang.Long.toString(System.currentTimeMillis(), 36)
 }
 
-class Entry(val ts: Long, val cam: String, val answer: String, val decision: String, val thumb: String)
+class Entry(val ts: Long, val cam: String, val answer: String, val decision: String, val thumb: String, val stats: String = "")
 
 /** Журнал проверок. */
 object EventLog {
@@ -91,9 +92,13 @@ object EventLog {
     @Synchronized fun add(ctx: Context, e: Entry) {
         val f = file(ctx)
         f.appendText(JSONObject().put("ts", e.ts).put("cam", e.cam).put("a", e.answer)
-            .put("d", e.decision).put("th", e.thumb).toString() + "\n")
+            .put("d", e.decision).put("th", e.thumb).put("st", e.stats).toString() + "\n")
         val lines = f.readLines()
         if (lines.size > 200) f.writeText(lines.takeLast(150).joinToString("\n") + "\n")
+    }
+
+    @Synchronized fun clear(ctx: Context) {
+        file(ctx).delete()
     }
 
     @Synchronized fun last(ctx: Context, n: Int): List<Entry> {
@@ -102,7 +107,7 @@ object EventLog {
         return f.readLines().takeLast(n).reversed().mapNotNull {
             try {
                 val o = JSONObject(it)
-                Entry(o.getLong("ts"), o.optString("cam"), o.optString("a"), o.optString("d"), o.optString("th"))
+                Entry(o.getLong("ts"), o.optString("cam"), o.optString("a"), o.optString("d"), o.optString("th"), o.optString("st"))
             } catch (_: Throwable) {
                 null
             }
@@ -143,6 +148,10 @@ object Hist {
 
     @Synchronized fun last(ctx: Context, k: String, n: Int): List<HistItem> =
         if (n <= 0) emptyList() else load(ctx, k).takeLast(n)
+
+    @Synchronized fun clear(ctx: Context, k: String) {
+        Prefs.put(ctx, key(k), "[]")
+    }
 
     @Synchronized fun push(ctx: Context, k: String, item: HistItem) {
         val a = JSONArray()
