@@ -13,9 +13,14 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 
+/** Кадр в двух размерах: model — для запроса к модели (быстро), view — для просмотра и архива (чётче). */
+class Frame(val model: ByteArray, val view: ByteArray)
+
 /** Получение кадров с камеры: JPEG-снимок по ссылке, MJPEG-поток или HLS (MPEG-TS). */
 object Capture {
-    const val SIDE = 768
+    // Размер кадра для модели задаётся в настройках (по умолчанию 1280: как у камеры 1280×720)
+    fun modelSide(ctx: Context): Int = Prefs.str(ctx, "model_side", "1280").toIntOrNull()?.coerceIn(512, 1600) ?: 1280
+    const val VIEW_SIDE = 1600    // кадр для просмотра
 
     fun kindOf(c: Camera): String {
         if (c.kind != "auto") return c.kind
@@ -27,20 +32,21 @@ object Capture {
         }
     }
 
-    /** Кадры камеры: JPEG, уменьшенные до SIDE по длинной стороне. */
-    fun frames(ctx: Context, c: Camera): List<ByteArray> {
+    /** Кадры камеры. */
+    fun frames(ctx: Context, c: Camera): List<Frame> {
         Net.check(ctx, c.url)
         val (url, headers) = splitAuth(c.url)
         val n = c.frames.coerceIn(1, 4)
+        val side = modelSide(ctx)
         return when (kindOf(c)) {
-            "hls" -> hlsFrames(url, headers, n)
-            "mjpeg" -> sample(n, c.gapSec) { shrink(mjpegFrame(url, headers)) }
-            else -> sample(n, c.gapSec) { shrink(httpBytes(url, headers, 8_000_000)) }
+            "hls" -> hlsFrames(url, headers, n, side)
+            "mjpeg" -> sample(n, c.gapSec) { makeFrame(mjpegFrame(url, headers), side) }
+            else -> sample(n, c.gapSec) { makeFrame(httpBytes(url, headers, 8_000_000), side) }
         }
     }
 
-    private fun sample(n: Int, gapSec: Int, one: () -> ByteArray): List<ByteArray> {
-        val out = ArrayList<ByteArray>()
+    private fun sample(n: Int, gapSec: Int, one: () -> Frame): List<Frame> {
+        val out = ArrayList<Frame>()
         for (i in 0 until n) {
             if (i > 0) Thread.sleep(gapSec.coerceIn(1, 60) * 1000L)
             out += one()
@@ -147,7 +153,7 @@ object Capture {
         return resolve(playlist, seg)
     }
 
-    private fun hlsFrames(url: String, headers: Map<String, String>, n: Int): List<ByteArray> {
+    private fun hlsFrames(url: String, headers: Map<String, String>, n: Int, side: Int): List<Frame> {
         val bytes = httpBytes(hlsSegment(url, headers), headers, 25_000_000)
         val tmp = File.createTempFile("seg", ".ts", App.instance.cacheDir)
         val r = MediaMetadataRetriever()
@@ -155,13 +161,13 @@ object Capture {
             tmp.writeBytes(bytes)
             r.setDataSource(tmp.path)
             val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val out = ArrayList<ByteArray>()
+            val out = ArrayList<Frame>()
             for (i in 1..n) {
                 val t = if (dur > 0) dur * i / (n + 1) else 0L
                 val bmp = r.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: r.getFrameAtTime(t * 1000, MediaMetadataRetriever.OPTION_CLOSEST)
                     ?: continue
-                out += encode(bmp)
+                out += makeFrame(bmp, side)
             }
             if (out.isEmpty()) throw IOException("из HLS-сегмента не удалось получить кадр")
             return out
@@ -173,24 +179,32 @@ object Capture {
 
     // ---------- изображение ----------
 
-    fun shrink(src: ByteArray): ByteArray {
+    private fun decode(src: ByteArray, maxSide: Int): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(src, 0, src.size, bounds)
         if (bounds.outWidth <= 0) throw IOException("камера вернула не изображение")
         var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > SIDE * 2) sample *= 2
-        val bmp = BitmapFactory.decodeByteArray(src, 0, src.size,
-            BitmapFactory.Options().apply { inSampleSize = sample })
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide * 2) sample *= 2
+        return BitmapFactory.decodeByteArray(src, 0, src.size, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: throw IOException("не удалось разобрать кадр")
-        return encode(bmp)
     }
 
-    private fun encode(src: Bitmap): ByteArray {
-        val scale = minOf(1f, SIDE.toFloat() / maxOf(src.width, src.height))
+    private fun makeFrame(src: ByteArray, side: Int): Frame = makeFrame(decode(src, VIEW_SIDE), side)
+
+    private fun makeFrame(bmp: Bitmap, side: Int): Frame = Frame(encode(bmp, side, 82), encode(bmp, VIEW_SIDE, 86))
+
+    /** Из сохранённого «большого» кадра делает кадр для модели (для памяти прошлых проверок). */
+    fun toModelSize(ctx: Context, view: ByteArray): ByteArray {
+        val side = modelSide(ctx)
+        return encode(decode(view, side), side, 82)
+    }
+
+    private fun encode(src: Bitmap, side: Int, quality: Int): ByteArray {
+        val scale = minOf(1f, side.toFloat() / maxOf(src.width, src.height))
         val bmp = if (scale < 1f) Bitmap.createScaledBitmap(src,
             (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
         val bo = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 82, bo)
+        bmp.compress(Bitmap.CompressFormat.JPEG, quality, bo)
         return bo.toByteArray()
     }
 }
