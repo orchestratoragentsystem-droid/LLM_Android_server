@@ -236,6 +236,44 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val bigCache = object : LruCache<String, Bitmap>(10) {}
+
+    /** Кадр покрупнее (до ~1100 px) для больших превью. */
+    private fun bigBitmap(name: String): Bitmap? {
+        bigCache.get(name)?.let { return it }
+        val f = Thumbs.file(this, name)
+        if (!f.exists()) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, bounds)
+        var s = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / s > 1100) s *= 2
+        val b = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s }) ?: return null
+        bigCache.put(name, b)
+        return b
+    }
+
+    /** Крупный кадр на всю ширину, целиком (без обрезки); по нажатию открывается просмотр с увеличением. */
+    private fun previewBox(names: List<String>, title: String, caption: String, widthPx: Int): View? {
+        val bmp = names.firstOrNull()?.let { bigBitmap(it) } ?: return null
+        val h = minOf(widthPx * bmp.height / bmp.width, dp(300))
+        val box = FrameLayout(this).apply {
+            background = Ui.bg(this@MainActivity, 0xFF0B1B2B.toInt(), 10)
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            clipToOutline = true
+            setOnClickListener { openViewer(title, names, caption) }
+            layoutParams = Ui.lp(this@MainActivity, widthPx, h, 0, 4, 0, 6)
+        }
+        box.addView(ImageView(this).apply {
+            setImageBitmap(bmp)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        box.addView(Ui.text(this, "🔍 увеличить" + (if (names.size > 1) " · кадров: ${names.size}" else ""), 11f, Ui.WHITE, true).apply {
+            background = Ui.bg(this@MainActivity, 0x99000000.toInt(), 10)
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.END or Gravity.BOTTOM).apply { setMargins(0, 0, dp(8), dp(8)) })
+        return box
+    }
+
     private fun caption(c: Camera): String =
         decisionText(c.lastDecision) + (if (c.lastAt > 0) " · ${dateFmt.format(Date(c.lastAt))}" else "") +
             (if (c.lastAnswer.isNotBlank()) "\n${c.lastAnswer}" else "") +
@@ -283,15 +321,13 @@ class MainActivity : AppCompatActivity() {
 
         if (c.lastAt > 0) {
             val names = thumbsOf(c.lastThumb)
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            thumbView(names.firstOrNull(), 104, 78) { openViewer(c.name, names, caption(c)) }?.let { row.addView(it) }
-            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            info.addView(Ui.text(this, "${dateFmt.format(Date(c.lastAt))}" +
+            previewBox(names, c.name, caption(c), resources.displayMetrics.widthPixels - dp(52))?.let { card.addView(it) }
+            card.addView(Ui.text(this, dateFmt.format(Date(c.lastAt)) +
                 (if (names.size > 1) " · кадров: ${names.size}" else ""), 12f, Ui.MUTED))
-            if (c.lastAnswer.isNotBlank()) info.addView(Ui.text(this, c.lastAnswer.take(180), 13f, Ui.TEXT))
-            if (showTiming && c.lastStats.isNotBlank()) info.addView(Ui.text(this, c.lastStats, 11f, Ui.MUTED))
-            row.addView(info, LinearLayout.LayoutParams(0, WRAP, 1f))
-            card.addView(row)
+            if (c.lastAnswer.isNotBlank()) card.addView(Ui.text(this, c.lastAnswer.take(220), 14f, Ui.TEXT))
+            if (showTiming && c.lastStats.isNotBlank()) card.addView(Ui.text(this, c.lastStats, 11f, Ui.MUTED))
+        } else {
+            card.addView(Ui.text(this, "Кадра ещё нет: нажмите «Кадр», чтобы увидеть, что снимает камера.", 13f, Ui.MUTED))
         }
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -374,7 +410,7 @@ class MainActivity : AppCompatActivity() {
             val names = thumbsOf(e.thumb)
             val cap = decisionText(e.decision) + " · ${dateFmt.format(Date(e.ts))}\n${e.answer}" +
                 (if (e.stats.isNotBlank()) "\n${e.stats}" else "")
-            thumbView(names.firstOrNull(), 88, 66) { openViewer(e.cam, names, cap) }?.let { row.addView(it) }
+            thumbView(names.firstOrNull(), 150, 100) { openViewer(e.cam, names, cap) }?.let { row.addView(it) }
             val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             head.addView(Ui.text(this, e.cam, 14f, Ui.TEXT, true), LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -482,6 +518,20 @@ class MainActivity : AppCompatActivity() {
             addView(prefCheck("Модель сама вызывает инструменты тревоги (alarm / all_clear)", "tools_mode", true))
             addView(prefCheck("Показывать время обработки под результатами", "show_timing", true))
             addView(prefCheck("Разрешить внешние адреса (камеры или сервер вне вашей сети)", "allow_external", false))
+        })
+
+        b.addView(Ui.section(ctx, "КАДРЫ ДЛЯ МОДЕЛИ"))
+        b.addView(Ui.card(ctx).apply {
+            addView(label("Размер кадра, который уходит модели (длинная сторона)"))
+            addView(prefSpinner(listOf(
+                "768" to "768 px (быстрее)",
+                "1024" to "1024 px",
+                "1280" to "1280 px (как у камеры 1280×720)",
+                "1600" to "1600 px (максимум)",
+            ), "model_side", "1280") { })
+            addView(Ui.text(ctx, "Кадр не увеличивается: если камера отдаёт меньше, уйдёт как есть. Чем крупнее кадр, тем дольше " +
+                "обработка. Сравните время в замере под результатом: если на 768 и на 1280 оно одинаковое, " +
+                "модель сама уменьшает картинку и крупнее не нужно.", 12f, Ui.MUTED).apply { setPadding(0, dp(8), 0, 0) })
         })
 
         b.addView(Ui.section(ctx, "СИГНАЛ ТРЕВОГИ"))
@@ -600,9 +650,35 @@ class MainActivity : AppCompatActivity() {
             setText(c.prompt)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 4
-            setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        AlertDialog.Builder(this).setTitle("Промпт для «${c.name}»").setView(e)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        var names = thumbsOf(c.lastThumb)
+        val holder = FrameLayout(this)
+        fun showPreview() {
+            holder.removeAllViews()
+            holder.addView(previewBox(names, c.name, "Кадр камеры «${c.name}»", resources.displayMetrics.widthPixels - dp(80))
+                ?: Ui.text(this, "Кадра ещё нет. Нажмите «Свежий кадр».", 13f, Ui.MUTED))
+        }
+        showPreview()
+        box.addView(holder)
+        box.addView(Ui.button(this, "📷  Свежий кадр") {
+            Toast.makeText(this, "Получаю кадр…", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val (n, err) = withContext(Dispatchers.IO) {
+                    try {
+                        Capture.frames(this@MainActivity, c).map { Thumbs.save(this@MainActivity, it.view) } to null
+                    } catch (t: Throwable) {
+                        null to (t.message ?: t.toString())
+                    }
+                }
+                if (n != null) { names = n; showPreview() } else Toast.makeText(this@MainActivity, err, Toast.LENGTH_LONG).show()
+            }
+        }, Ui.lp(this, MATCH, WRAP, 0, 4, 0, 8))
+        box.addView(e)
+        AlertDialog.Builder(this).setTitle("Промпт для «${c.name}»").setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("Сохранить") { _, _ ->
                 Cams.update(this, c.id) { it.prompt = e.text.toString().trim() }
                 render(true)
@@ -642,6 +718,39 @@ class MainActivity : AppCompatActivity() {
         val kinds = listOf("auto", "jpeg", "mjpeg", "hls")
         val sKind = spinner(listOf("Определить по ссылке", "JPEG-снимок", "MJPEG-поток", "HLS (.m3u8, MPEG-TS)"), kinds.indexOf(c.kind))
         form.addView(sKind)
+        lab("Кадр с камеры: смотрите на него, когда пишете промпт (нажмите на кадр, чтобы увеличить)")
+        var pNames = thumbsOf(c.lastThumb)
+        val pHolder = FrameLayout(this)
+        fun showP() {
+            pHolder.removeAllViews()
+            pHolder.addView(previewBox(pNames, fName.text.toString().ifBlank { "Камера" }, "Кадр камеры",
+                resources.displayMetrics.widthPixels - dp(80))
+                ?: Ui.text(this, "Кадра ещё нет. Вставьте ссылку и нажмите «Получить кадр».", 13f, Ui.MUTED))
+        }
+        showP()
+        form.addView(pHolder)
+        form.addView(Ui.button(this, "📷  Получить кадр по этой ссылке") {
+            val tmp = Camera("tmp").apply {
+                url = fUrl.text.toString().trim()
+                kind = kinds[sKind.selectedItemPosition]
+                frames = 1
+            }
+            if (tmp.url.isEmpty()) {
+                Toast.makeText(this, "Сначала вставьте ссылку", Toast.LENGTH_SHORT).show()
+                return@button
+            }
+            Toast.makeText(this, "Получаю кадр…", Toast.LENGTH_SHORT).show()
+            lifecycleScope.launch {
+                val (n, err) = withContext(Dispatchers.IO) {
+                    try {
+                        Capture.frames(this@MainActivity, tmp).map { Thumbs.save(this@MainActivity, it.view) } to null
+                    } catch (t: Throwable) {
+                        null to (t.message ?: t.toString())
+                    }
+                }
+                if (n != null) { pNames = n; showP() } else Toast.makeText(this@MainActivity, err, Toast.LENGTH_LONG).show()
+            }
+        }, Ui.lp(this, MATCH, WRAP, 0, 4, 0, 4))
         lab("Промпт: вопрос к кадру")
         val fPrompt = field(c.prompt, "Есть ли на фото красная машина?", multi = true)
         lab("Когда поднимать тревогу")

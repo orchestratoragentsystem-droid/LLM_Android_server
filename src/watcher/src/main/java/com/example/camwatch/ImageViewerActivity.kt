@@ -38,7 +38,10 @@ class ImageViewerActivity : AppCompatActivity() {
             setBackgroundColor(shade)
             setPadding(dp(14), dp(10), dp(6), dp(10))
         }
-        top.addView(Ui.text(this, title, 16f, Color.WHITE, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(Ui.text(this, title, 16f, Color.WHITE, true))
+        titles.addView(Ui.text(this, "щипок или двойное касание — увеличить", 11f, 0xFFB0BEC5.toInt()))
+        top.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         counter = Ui.text(this, "", 13f, 0xFFCFD8DC.toInt())
         top.addView(counter)
         top.addView(Ui.text(this, "  ✕  ", 22f, Color.WHITE, true).apply { setOnClickListener { finish() } })

@@ -160,7 +160,7 @@ object Cycle {
                     val file = Thumbs.file(ctx, item.substringAfter('§'))
                     if (!file.exists()) continue
                     if (item.contains('§')) parts.put(text("Камера «${item.substringBefore('§')}», кадр из той проверки:"))
-                    parts.put(image(Capture.toModelSize(file.readBytes())))
+                    parts.put(image(Capture.toModelSize(ctx, file.readBytes())))
                     shown++
                     histFrames++
                 }
