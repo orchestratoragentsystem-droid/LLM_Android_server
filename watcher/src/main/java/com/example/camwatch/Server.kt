@@ -9,7 +9,7 @@ import java.net.URL
 
 /** Клиент к LLM-серверу (OpenAI-совместимый). Запросы идут с низким приоритетом и заменяют свои же ждущие. */
 object Server {
-    class Reply(val text: String, val calls: List<Pair<String, String>>)
+    class Reply(val text: String, val calls: List<Pair<String, String>>, val timings: JSONObject? = null)
 
     fun base(ctx: Context): String = Prefs.str(ctx, "srv_url", "http://127.0.0.1:8760/v1").trim().trimEnd('/')
 
@@ -51,7 +51,7 @@ object Server {
                     calls += f.getString("name") to f.optString("arguments", "{}")
                 }
             }
-            return Reply(text, calls)
+            return Reply(text, calls, JSONObject(txt).optJSONObject("timings"))
         } finally {
             c.disconnect()
         }
