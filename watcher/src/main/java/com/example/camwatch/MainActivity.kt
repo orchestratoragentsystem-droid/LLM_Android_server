@@ -85,13 +85,21 @@ class MainActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Ui.BG) }
 
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(Ui.NAVY)
-            setPadding(dp(16), dp(14), dp(16), dp(12))
+            setPadding(dp(16), dp(14), dp(8), dp(12))
         }
-        header.addView(Ui.text(this, "Страж камер", 20f, Ui.WHITE, true))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.addView(Ui.text(this, "Страж камер", 20f, Ui.WHITE, true))
         headerStatus = Ui.text(this, "", 12f, 0xFFB8C7D9.toInt())
-        header.addView(headerStatus)
+        titles.addView(headerStatus)
+        titles.addView(Ui.text(this, versionText(), 11f, 0xFF7F95AB.toInt()))
+        header.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
+        header.addView(Ui.text(this, "⚙", 26f, Ui.WHITE).apply {
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setOnClickListener { showTab(2) }
+        })
         root.addView(header)
 
         pages = listOf(cameraPage(), logPage(), settingsPage())
@@ -114,6 +122,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { showTab(i) }
             }.also { nav.addView(it, LinearLayout.LayoutParams(0, WRAP, 1f)) }
         }
+        root.addView(View(this).apply { setBackgroundColor(Ui.LIGHT) }, LinearLayout.LayoutParams(MATCH, dp(1)))
         root.addView(nav)
         setContentView(root)
 
@@ -122,6 +131,14 @@ class MainActivity : AppCompatActivity() {
         showTab(0)
         render(true)
         lifecycleScope.launch { while (true) { delay(4000); render(false) } }
+    }
+
+    /** Номер сборки совпадает с номером запуска в Actions: по нему видно, какая версия установлена. */
+    private fun versionText(): String = try {
+        val p = packageManager.getPackageInfo(packageName, 0)
+        "сборка №${p.longVersionCode} · v${p.versionName}"
+    } catch (_: Throwable) {
+        ""
     }
 
     private fun showTab(i: Int) {
@@ -305,6 +322,7 @@ class MainActivity : AppCompatActivity() {
         }
         cams.forEach { camList.addView(cameraCard(it, showTiming)) }
     }
+
     private fun cameraCard(c: Camera, showTiming: Boolean): View {
         val card = Ui.card(this)
         val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -461,7 +479,7 @@ class MainActivity : AppCompatActivity() {
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
                     val value = items[pos].first
-                    if (value != Prefs.str(this@MainActivity, key, def)) {
+                    if (value != Prefs.str(this@MainActivity, key, def)) {   // реагируем только на настоящий выбор
                         Prefs.put(this@MainActivity, key, value)
                         onChange()
                     }
@@ -583,6 +601,14 @@ class MainActivity : AppCompatActivity() {
             addView(Ui.text(ctx, "Без этих двух разрешений проверки по расписанию могут запаздывать.", 12f, Ui.MUTED).apply {
                 setPadding(0, dp(8), 0, 0)
             })
+        })
+
+        b.addView(Ui.section(ctx, "О ПРОГРАММЕ"))
+        b.addView(Ui.card(ctx).apply {
+            addView(Ui.text(ctx, "Страж камер, ${versionText()}", 14f, Ui.TEXT, true))
+            addView(Ui.text(ctx, "Размер кадра для модели сейчас: ${Capture.modelSide(ctx)} px. Менять: блок «Кадры для модели» " +
+                "выше. Если такого блока нет, у вас старая сборка: сравните номер сборки с номером последнего зелёного запуска " +
+                "в Actions.", 12f, Ui.MUTED).apply { setPadding(0, dp(6), 0, 0) })
         })
     }
 
@@ -750,6 +776,7 @@ class MainActivity : AppCompatActivity() {
                 if (n != null) { pNames = n; showP() } else Toast.makeText(this@MainActivity, err, Toast.LENGTH_LONG).show()
             }
         }, Ui.lp(this, MATCH, WRAP, 0, 4, 0, 4))
+        lab("Размер кадра для модели: ${Capture.modelSide(this)} px (меняется во вкладке «Настройки», блок «Кадры для модели»)")
         lab("Промпт: вопрос к кадру")
         val fPrompt = field(c.prompt, "Есть ли на фото красная машина?", multi = true)
         lab("Когда поднимать тревогу")
@@ -802,7 +829,7 @@ class MainActivity : AppCompatActivity() {
                     apply(c)
                     Cams.upsert(this, c)
                 } else {
-                    Cams.update(this, c.id) { apply(it) }
+                    Cams.update(this, c.id) { apply(it) }   // не затираем результаты, которые обновил сервис
                 }
                 render(true)
             }
