@@ -25,7 +25,7 @@ object Cycle {
         "(camera, reason); если всё спокойно, вызови инструмент all_clear (camera, note). " +
         "Условие тревоги указано в вопросе к камере."
 
-    private val yn = Regex("(?<![\p{L}])(да|нет)(?![\p{L}])", RegexOption.IGNORE_CASE)
+    private val yn = Regex("(?<![\\p{L}])(да|нет)(?![\\p{L}])", RegexOption.IGNORE_CASE)
 
     fun runDue(ctx: Context): String = synchronized(lock) { run(ctx, null) }
     fun runNow(ctx: Context, camId: String): String = synchronized(lock) { run(ctx, camId) }
