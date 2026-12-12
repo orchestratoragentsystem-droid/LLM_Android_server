@@ -25,7 +25,7 @@ object Cycle {
         "(camera, reason); если всё спокойно, вызови инструмент all_clear (camera, note). " +
         "Условие тревоги указано в вопросе к камере."
 
-    private val yn = Regex("(?<![\\p{L}])(да|нет)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+    private val yn = Regex("(?<![\p{L}])(да|нет)(?![\p{L}])", RegexOption.IGNORE_CASE)
 
     fun runDue(ctx: Context): String = synchronized(lock) { run(ctx, null) }
     fun runNow(ctx: Context, camId: String): String = synchronized(lock) { run(ctx, camId) }
@@ -44,11 +44,11 @@ object Cycle {
         val sb = StringBuilder()
         for (g in groups) {
             try {
-                sb.append(processGroup(ctx, g)).append('\\n')
+                sb.append(processGroup(ctx, g)).append('\n')
             } catch (t: Throwable) {
                 val retry = System.currentTimeMillis() + minOf(g.minOf { it.intervalMin }, 5) * 60_000L
                 for (c in g) fail(ctx, c, t.message ?: t.toString(), retry)
-                sb.append("ошибка: ${t.message}\\n")
+                sb.append("ошибка: ${t.message}\n")
             }
         }
         return sb.toString().trim()
