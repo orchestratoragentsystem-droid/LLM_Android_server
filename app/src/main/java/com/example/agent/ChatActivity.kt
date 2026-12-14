@@ -79,6 +79,7 @@ class ChatActivity : AppCompatActivity() {
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
         supportActionBar?.hide()
+        window.statusBarColor = Ui.NAVY
         ChatStore.init(this)
         CrashLog.report(this)
         speaker = Speaker(this)
@@ -87,11 +88,11 @@ class ChatActivity : AppCompatActivity() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF263238.toInt())
+            setBackgroundColor(Ui.NAVY)
             setPadding(dp(16), dp(8), dp(8), dp(8))
         }
         val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titles.addView(TextView(this).apply { text = "Agent"; textSize = 20f; setTextColor(Color.WHITE) })
+        titles.addView(TextView(this).apply { text = "Агент"; textSize = 20f; setTextColor(Color.WHITE); setTypeface(null, android.graphics.Typeface.BOLD) })
         subtitle = TextView(this).apply { textSize = 12f; setTextColor(0xFFB0BEC5.toInt()); maxLines = 3 }
         titles.addView(subtitle)
         bar.addView(titles, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -113,12 +114,12 @@ class ChatActivity : AppCompatActivity() {
 
         // полоса вложения (появляется после фото/видео/галереи)
         attachThumb = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-        attachLabel = TextView(this).apply { textSize = 13f; setTextColor(Color.WHITE) }
+        attachLabel = TextView(this).apply { textSize = 13f; setTextColor(Ui.TEXT) }
         val attachClose = iconBtn(android.R.drawable.ic_menu_close_clear_cancel, "Убрать вложение") { clearPending() }
         attachBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF37474F.toInt())
+            setBackgroundColor(Ui.LIGHT)
             setPadding(dp(12), dp(6), dp(8), dp(6))
             visibility = View.GONE
         }
@@ -128,14 +129,21 @@ class ChatActivity : AppCompatActivity() {
         attachBar.addView(attachClose, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         // поле ввода: вложение, текст, отправить
-        input = EditText(this).apply { hint = "Сообщение"; maxLines = 4 }
+        input = EditText(this).apply {
+            hint = "Сообщение"
+            maxLines = 4
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.MUTED)
+            background = Ui.bg(this@ChatActivity, Ui.WHITE, 22)
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+        }
         val inputRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(4), dp(8), 0)
         }
-        val attach = iconBtn(R.drawable.ic_add, "Вложение", 0xFF424242.toInt()) { showAttachMenu(it) }
-        val send = iconBtn(R.drawable.ic_send, "Отправить", 0xFF1565C0.toInt()) { sendText() }
+        val attach = iconBtn(R.drawable.ic_add, "Вложение", 0xFF627D98.toInt()) { showAttachMenu(it) }
+        val send = iconBtn(R.drawable.ic_send, "Отправить", Ui.BLUE) { sendText() }
         inputRow.addView(attach, LinearLayout.LayoutParams(dp(44), dp(44)))
         inputRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             .apply { setMargins(dp(6), 0, dp(6), 0) })
@@ -143,7 +151,7 @@ class ChatActivity : AppCompatActivity() {
 
         // нижний ряд: главная кнопка (или уровень сигнала) и «очистить чат»
         actionHolder = FrameLayout(this)
-        val clear = iconBtn(R.drawable.ic_delete, "Очистить чат", 0xFF6D4C41.toInt()) { confirmClear() }
+        val clear = iconBtn(R.drawable.ic_delete, "Очистить чат", 0xFF829AB1.toInt()) { confirmClear() }
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(8), dp(6), dp(8), dp(8))
@@ -181,9 +189,9 @@ class ChatActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 33) need += Manifest.permission.POST_NOTIFICATIONS
         perms.launch(need.toTypedArray())
     }
-
     override fun onResume() {
         super.onResume()
+        if (::adapter.isInitialized) adapter.notifyDataSetChanged()
         refreshAction()
         renderSubtitle()
     }
@@ -232,7 +240,7 @@ class ChatActivity : AppCompatActivity() {
             val b = iconBtn(
                 if (recording) R.drawable.ic_stop else R.drawable.ic_mic,
                 if (recording) "Стоп" else "Говорить",
-                if (recording) 0xFFC62828.toInt() else 0xFF2E7D32.toInt()
+                if (recording) Ui.RED else Ui.GREEN
             ) { onMicClick() }
             actionHolder.addView(b, FrameLayout.LayoutParams(-1, -1))
         }
@@ -339,7 +347,7 @@ class ChatActivity : AppCompatActivity() {
             refreshAction()
             lifecycleScope.launch {
                 val pcm = recorder.stop()
-                if (pcm.size < 8000) return@launch    // меньше 0,25 с — случайное нажатие
+                if (pcm.size < 8000) return@launch
                 val text = Stt.transcribe(this@ChatActivity, pcm) { Chat.note(it) }
                 val att = takePending()
                 val user = ChatMsg(
@@ -379,7 +387,6 @@ class ChatActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
-
     // ---------- камера и галерея ----------
 
     private fun showAttachMenu(anchor: View) {
@@ -419,6 +426,7 @@ class ChatActivity : AppCompatActivity() {
         val bubble: LinearLayout,
         val text: TextView,
         val imgs: LinearLayout,
+        val stats: TextView,
     ) : RecyclerView.ViewHolder(root)
 
     private inner class ChatAdapter : RecyclerView.Adapter<VH>() {
@@ -454,7 +462,18 @@ class ChatActivity : AppCompatActivity() {
             val g = when (type) { 0 -> Gravity.END; 1 -> Gravity.START; else -> Gravity.CENTER_HORIZONTAL }
             root.addView(bubble, LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = g })
-            return VH(root, bubble, text, imgs)
+            val stats = TextView(parent.context).apply {
+                textSize = 11f
+                setTextColor(0xFF78909C.toInt())
+                maxWidth = (resources.displayMetrics.widthPixels * 0.9).toInt()
+                visibility = View.GONE
+            }
+            root.addView(stats, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = g
+                setMargins(dp(8), dp(2), dp(8), 0)
+            })
+            return VH(root, bubble, text, imgs, stats)
         }
 
         override fun onBindViewHolder(h: VH, position: Int) {
@@ -476,16 +495,16 @@ class ChatActivity : AppCompatActivity() {
 
             when (type) {
                 0 -> {
-                    h.bubble.background = Ui.rounded(0xFF1565C0.toInt(), dp(16).toFloat())
+                    h.bubble.background = Ui.rounded(Ui.BLUE, dp(16).toFloat())
                     h.text.setTextColor(Color.WHITE); h.text.textSize = 16f
                 }
                 1 -> {
-                    h.bubble.background = Ui.rounded(0xFF37474F.toInt(), dp(16).toFloat())
-                    h.text.setTextColor(Color.WHITE); h.text.textSize = 16f
+                    h.bubble.background = Ui.rounded(Ui.WHITE, dp(16).toFloat())
+                    h.text.setTextColor(Ui.TEXT); h.text.textSize = 16f
                 }
                 else -> {
                     h.bubble.background = null
-                    h.text.setTextColor(0xFF90A4AE.toInt()); h.text.textSize = 13f
+                    h.text.setTextColor(Ui.MUTED); h.text.textSize = 13f
                 }
             }
             h.root.alpha = if (m.inCtx || m.role == "note" || m.role == "tool") 1f else 0.45f
@@ -501,11 +520,17 @@ class ChatActivity : AppCompatActivity() {
             if (m.images.size > 3) {
                 h.imgs.addView(TextView(h.root.context).apply {
                     text = "+${m.images.size - 3}"
-                    setTextColor(Color.WHITE)
+                    setTextColor(if (type == 0) Color.WHITE else Ui.TEXT)
                     gravity = Gravity.CENTER
                 }, LinearLayout.LayoutParams(dp(40), dp(96)))
             }
             h.imgs.visibility = if (shown.isEmpty()) View.GONE else View.VISIBLE
+            if (m.stats.isNotBlank() && Settings.showTiming(this@ChatActivity)) {
+                h.stats.text = m.stats
+                h.stats.visibility = View.VISIBLE
+            } else {
+                h.stats.visibility = View.GONE
+            }
         }
 
         private fun thumb(name: String): Bitmap? {
