@@ -1,6 +1,7 @@
 package com.example.agent
 
 import android.content.Context
+import android.os.SystemClock
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Message
@@ -54,7 +55,7 @@ class ChatMsg(
     val images: List<String> = emptyList(),
     val ts: Long = System.currentTimeMillis(),
     var inCtx: Boolean = true,
-    val stats: String = "",
+    var stats: String = "",      // замер времени под ответом
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("role", role).put("text", text).put("kind", kind)
@@ -65,8 +66,7 @@ class ChatMsg(
             val arr = o.optJSONArray("images")
             val imgs = if (arr == null) emptyList() else List(arr.length()) { arr.getString(it) }
             return ChatMsg(o.getLong("id"), o.getString("role"), o.optString("text"),
-                o.optString("kind", "text"), imgs, o.optLong("ts"), o.optBoolean("inCtx", true),
-                o.optString("stats", ""))
+                o.optString("kind", "text"), imgs, o.optLong("ts"), o.optBoolean("inCtx", true), o.optString("stats"))
         }
     }
 }
@@ -132,6 +132,39 @@ object ChatStore {
         synchronized(this) {
             runCatching { file?.writeText(items.joinToString("\n") { it.toJson().toString() }) }
         }
+    }
+}
+
+/** Замеры: сколько заняла обработка запроса и генерация ответа. Показываются под ответом (можно отключить). */
+object Timing {
+    private fun s(ms: Long) = String.format(java.util.Locale.US, "%.1f", ms / 1000.0).replace('.', ',')
+
+    /**
+     * totalMs — всё от отправки до конца ответа; firstMs — до первого слова (-1, если неизвестно);
+     * queueMs и runMs — данные сервера (-1, если нет); mode — как сервер собрал диалог.
+     */
+    fun format(totalMs: Long, firstMs: Long, tokens: Int, queueMs: Long, runMs: Long,
+               toolMs: Long, toolCalls: Int, mode: String): String {
+        val p = ArrayList<String>()
+        p += "⏱ ${s(totalMs)} с всего"
+        if (firstMs >= 0) {
+            p += "обработка до первого слова ${s(firstMs)} с"
+            val gen = totalMs - firstMs - toolMs
+            if (gen > 100 && tokens > 0) {
+                val rate = String.format(java.util.Locale.US, "%.1f", tokens / (gen / 1000.0)).replace('.', ',')
+                p += "генерация ${s(gen)} с (≈$rate ток/с)"
+            }
+        }
+        if (queueMs >= 0) p += "очередь ${s(queueMs)} с"
+        if (runMs >= 0) p += "модель ${s(runMs)} с"
+        if (toolCalls > 0) p += "инструменты: $toolCalls (${s(toolMs)} с)"
+        when (mode) {
+            "delta" -> p += "диалог продолжен"
+            "cache" -> p += "кэш диалога"
+            "rebuild" -> p += "диалог пересобран"
+        }
+        if (tokens > 0) p += "≈$tokens ток."
+        return p.joinToString(" · ")
     }
 }
 
@@ -230,6 +263,8 @@ object Chat {
     ) {
         val host = AgentRuntime.host(app)
         val produced = ArrayList<ChatMsg>()
+        val t0 = SystemClock.elapsedRealtime()
+        var firstAt = -1L
         var attempt = 0
         var factor = 1.0
         while (true) {
@@ -259,6 +294,7 @@ object Chat {
                     val chunk = if (cur == null || ChatStore.last() !== cur) chunk0.trimStart() else chunk0
                     if (chunk.isEmpty()) return@collect
                     emitted = true
+                    if (firstAt < 0) firstAt = SystemClock.elapsedRealtime()
                     val c = cur?.takeIf { ChatStore.last() === it }
                         ?: ChatMsg(ChatStore.newId(), "assistant", "").also {
                             produced += it
@@ -270,6 +306,10 @@ object Chat {
                     out.emit(chunk)
                 }
                 host.setLive(ids + user.id + produced.map { it.id })
+                val total = SystemClock.elapsedRealtime() - t0
+                val st = Timing.format(total, if (firstAt >= 0) firstAt - t0 else -1L,
+                    produced.sumOf { it.text.length } / 3, -1L, -1L, 0L, 0, "")
+                produced.lastOrNull()?.let { it.stats = st; ChatStore.changed(it) }
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -300,6 +340,31 @@ object Chat {
     ) {
         val produced = ArrayList<ChatMsg>()
         var cur: ChatMsg? = null
+        val t0 = SystemClock.elapsedRealtime()
+        var firstAt = -1L
+        var toolMs = 0L
+        var toolCalls = 0
+        var srvQueue = 0L
+        var srvRun = 0L
+        var haveSrv = false
+        var srvMode = ""
+
+        fun timedTool(call: RCall, tools: List<AgentTool>): JSONObject {
+            val ts = SystemClock.elapsedRealtime()
+            val r = runTool(call, tools)
+            toolMs += SystemClock.elapsedRealtime() - ts
+            toolCalls++
+            return r
+        }
+
+        fun stamp() {
+            val total = SystemClock.elapsedRealtime() - t0
+            val st = Timing.format(total, if (firstAt >= 0) firstAt - t0 else -1L,
+                produced.sumOf { it.text.length } / 3,
+                if (haveSrv) srvQueue else -1L, if (haveSrv) srvRun else -1L, toolMs, toolCalls, srvMode)
+            produced.lastOrNull()?.let { it.stats = st; ChatStore.changed(it) }
+        }
+
         suspend fun deliver(chunk0: String) {
             val chunk = if (cur == null || ChatStore.last() !== cur) chunk0.trimStart() else chunk0
             if (chunk.isEmpty()) return
@@ -341,10 +406,20 @@ object Chat {
                 while (true) {
                     val stream = tools.isEmpty()
                     val sess = if (useSession) Sess(sessionId, mode, seq, sig) else null
-                    val res = Remote.post(app, Remote.body(app, msgs, toolsJson, stream), stream, sess) { deliver(it) }
+                    val res = Remote.post(app, Remote.body(app, msgs, toolsJson, stream), stream, sess) {
+                        if (firstAt < 0) firstAt = SystemClock.elapsedRealtime()
+                        deliver(it)
+                    }
+                    res.timings?.let {
+                        haveSrv = true
+                        srvQueue += it.optLong("queue_ms")
+                        srvRun += it.optLong("run_ms")
+                        srvMode = it.optString("mode")
+                    }
                     if (useSession) seq = (if (mode == "delta") seq else 0) + 1
                     if (!stream && res.text.isNotBlank()) deliver(res.text)
                     if (res.calls.isEmpty()) {
+                        stamp()
                         if (useSession) {
                             Remote.seq = seq
                             Remote.sig = sig
@@ -360,12 +435,12 @@ object Chat {
                     if (useSession) {
                         // сервер помнит вызов, ему нужны только результаты
                         val results = JSONArray()
-                        for (call in res.calls) results.put(runTool(call, tools))
+                        for (call in res.calls) results.put(timedTool(call, tools))
                         msgs = results
                         mode = "delta"
                     } else {
                         msgs.put(Remote.assistantCalls(res))
-                        for (call in res.calls) msgs.put(runTool(call, tools))
+                        for (call in res.calls) msgs.put(timedTool(call, tools))
                     }
                 }
             } catch (e: RemoteError) {
