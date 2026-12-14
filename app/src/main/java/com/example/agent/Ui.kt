@@ -4,7 +4,12 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import android.view.View
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -35,8 +40,47 @@ object Ui {
         cornerRadius = radius
         setColor(color)
     }
-}
 
+    // ---- общий стиль приложений (как у «Стража камер») ----
+    const val NAVY = 0xFF102A43.toInt()
+    const val BG = 0xFFF2F5F8.toInt()
+    const val TEXT = 0xFF1B2733.toInt()
+    const val MUTED = 0xFF627D98.toInt()
+    const val BLUE = 0xFF1E88E5.toInt()
+    const val RED = 0xFFE53935.toInt()
+    const val GREEN = 0xFF2E9E5B.toInt()
+    const val AMBER = 0xFFF59E0B.toInt()
+    const val WHITE = 0xFFFFFFFF.toInt()
+    const val LIGHT = 0xFFE4EAF1.toInt()
+
+    fun bg(ctx: Context, color: Int, radiusDp: Int): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(ctx, radiusDp).toFloat()
+    }
+
+    fun lp(ctx: Context, w: Int, h: Int, l: Int = 0, t: Int = 0, r: Int = 0, b: Int = 0) =
+        LinearLayout.LayoutParams(w, h).apply { setMargins(dp(ctx, l), dp(ctx, t), dp(ctx, r), dp(ctx, b)) }
+
+    fun text(ctx: Context, s: String, size: Float = 14f, color: Int = TEXT, bold: Boolean = false) = TextView(ctx).apply {
+        text = s
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(null, Typeface.BOLD)
+    }
+
+    fun button(ctx: Context, label: String, primary: Boolean = false, onClick: () -> Unit) = Button(ctx).apply {
+        text = label
+        isAllCaps = false
+        textSize = 13f
+        setTextColor(if (primary) WHITE else TEXT)
+        background = bg(ctx, if (primary) BLUE else LIGHT, 10)
+        stateListAnimator = null
+        minHeight = dp(ctx, 40)
+        minimumHeight = dp(ctx, 40)
+        setPadding(dp(ctx, 10), 0, dp(ctx, 10), 0)
+        setOnClickListener { onClick() }
+    }
+}
 /** Вместо кнопки в режиме «по имени»: показывает уровень сигнала, по нажатию включает/выключает слушание. */
 class LevelView(ctx: Context) : View(ctx) {
     var active = false
