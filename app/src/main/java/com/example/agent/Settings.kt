@@ -31,6 +31,7 @@ object Settings {
     const val SRV_KEY = "srv_key"
     const val SRV_MODEL = "srv_model"
     const val SRV_PRIORITY = "srv_priority"    // normal | high | low
+    const val SHOW_TIMING = "show_timing"      // 1 — показывать тайминги в чате
     const val WIN_CAP = "win_cap"             // автоограничение окна после «нехватки памяти»
     const val BACKEND_MAIN = "backend_main"   // "gpu" | "cpu"
     const val BACKEND_VISION = "backend_vision"
@@ -63,6 +64,20 @@ object Settings {
     }
 
     /** Если режим не выбирали вручную: «Сервер», когда сервер установлен, иначе встроенная модель. */
+    /** Выключенные встроенные инструменты (имена). */
+    fun builtinOff(c: Context): Set<String> = try {
+        val a = org.json.JSONArray(str(c, "builtin_off", "[]"))
+        (0 until a.length()).map { a.getString(it) }.toSet()
+    } catch (_: Throwable) {
+        emptySet()
+    }
+
+    fun setBuiltin(c: Context, name: String, on: Boolean) {
+        val cur = builtinOff(c).toMutableSet()
+        if (on) cur.remove(name) else cur.add(name)
+        put(c, "builtin_off", org.json.JSONArray(cur.toList()).toString())
+    }
+
     fun remote(c: Context): Boolean {
         val v = sp(c).getString(PROVIDER, null)
         return if (v != null) v == "server" else serverInstalled(c)
@@ -103,6 +118,7 @@ object Settings {
     fun pinTurns(c: Context) = int(c, PIN_TURNS, 3)
     fun toolsOn(c: Context) = int(c, TOOLS_ON, 1) == 1
     fun toolsImpl(c: Context) = str(c, TOOLS_IMPL, "openapi")
+    fun showTiming(c: Context): Boolean = int(c, SHOW_TIMING, 1) == 1
 
     /** Есть ли у модели хоть какие-то инструменты: встроенные или включённые внешние. */
     fun hasAnyTools(c: Context): Boolean =
