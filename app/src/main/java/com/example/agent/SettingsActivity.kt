@@ -9,6 +9,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,10 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var col: LinearLayout
     private var page = "home"
+
+    private val eventPerms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        recreate()
+    }
 
     private fun dp(v: Int) = Ui.dp(this, v)
 
@@ -33,6 +38,7 @@ class SettingsActivity : AppCompatActivity() {
             "prompt" -> "Системный промпт"
             "context" -> "Контекст чата"
             "mcp" -> "MCP-серверы"
+            "events" -> "События: SMS и звонки"
             else -> "Настройки"
         }
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -50,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
             "prompt" -> pagePrompt()
             "context" -> pageContext()
             "mcp" -> pageMcp()
+            "events" -> pageEvents()
             else -> pageHome()
         }
     }
@@ -72,7 +79,7 @@ class SettingsActivity : AppCompatActivity() {
         nav("MCP-серверы (JSON)", "mcp")
         button(batteryLabel()) { AgentService.requestIgnoreBattery(this) }
         hint("Готовится в следующих этапах:")
-        soon("События: SMS и звонки")
+        nav("События: SMS и звонки", "events")
         soon("Камеры")
         soon("Задачи по расписанию")
     }
@@ -137,7 +144,7 @@ class SettingsActivity : AppCompatActivity() {
             if (Settings.serverInstalled(this)) "server" else "local") {
             AgentRuntime.invalidate(this)
             AgentService.start(this, AgentService.ACTION_REFRESH)
-        }
+        })
         edit("Адрес сервера", Settings.SRV_URL, "http://127.0.0.1:8760/v1")
         edit("Ключ клиента (с экрана сервера)", Settings.SRV_KEY, "")
         hint("Приоритет запросов этого приложения в очереди сервера (повысить выше разрешённого сервером нельзя):")
@@ -158,6 +165,19 @@ class SettingsActivity : AppCompatActivity() {
                 AgentRuntime.invalidate(this@SettingsActivity)
             }
         })
+        hint("Какие встроенные инструменты включены. Описание каждого добавляется в начало каждого запроса и " +
+            "обрабатывается моделью: чем их меньше, тем быстрее ответ.")
+        for (t in ToolRegistry.builtin(this)) {
+            col.addView(CheckBox(this).apply {
+                text = "${t.name} (≈${(t.description.length + t.params.toString().length) / 3 + 10} ток.)"
+                textSize = 13f
+                isChecked = t.name !in Settings.builtinOff(this@SettingsActivity)
+                setOnCheckedChangeListener { _, on ->
+                    Settings.setBuiltin(this@SettingsActivity, t.name, on)
+                    AgentRuntime.invalidate(this@SettingsActivity)
+                }
+            })
+        }
         hint("Способ подключения инструментов. «OpenAPI» — новый путь (рекомендуется), «Kotlin» — прежний. " +
             "Если одно из двух падает, переключитесь на другое.")
         radio(Settings.TOOLS_IMPL, listOf(
@@ -201,6 +221,14 @@ class SettingsActivity : AppCompatActivity() {
     private fun pageContext() {
         hint("Чат склеенный: модель помнит всё, что в контексте (текст, картинки, кадры видео, расшифровки голоса). " +
             "Контекст чистится только кнопкой «очистить чат» или при превышении лимита.")
+        col.addView(CheckBox(this).apply {
+            text = "Показывать время обработки и генерации под каждым ответом"
+            isChecked = Settings.showTiming(this@SettingsActivity)
+            setOnCheckedChangeListener { _, on ->
+                Settings.put(this@SettingsActivity, Settings.SHOW_TIMING, if (on) 1 else 0)
+            }
+        })
+        hint("Замеры сохраняются всегда, галочка только прячет или показывает их.")
         edit("Окно модели при загрузке, токенов (применяется после перезагрузки модели)",
             Settings.ENGINE_WINDOW, Settings.recommendedWindow(this).toString(), number = true)
         hint("Память телефона: ${Settings.totalRamMb(this)} МБ, рекомендуемое окно: " +
@@ -234,6 +262,45 @@ class SettingsActivity : AppCompatActivity() {
             "бледными, но модель их больше не видит.")
     }
 
+    private fun pageEvents() {
+        hint("Приложение узнаёт о входящих SMS и звонках (кто звонит, номер, имя из контактов) и записывает " +
+            "это в чат: модель знает, что происходит. Дополнительно можно включить реакцию: модель коротко " +
+            "скажет вслух, что пришло.")
+        val st = TextView(this).apply { textSize = 13f; setPadding(0, dp(8), 0, dp(4)) }
+        fun permText(): String {
+            val p = listOf("RECEIVE_SMS" to "приём SMS", "READ_PHONE_STATE" to "состояние звонка",
+                "READ_CALL_LOG" to "номер звонящего", "READ_CONTACTS" to "имена из контактов")
+            return p.joinToString("\n") { (perm, title) ->
+                (if (EventHub.has(this, "android.permission.$perm")) "✓ " else "✗ ") + title
+            }
+        }
+        st.text = permText()
+        col.addView(st)
+        button("Выдать разрешения (SMS, звонки, контакты)") {
+            eventPerms.launch(arrayOf(
+                "android.permission.RECEIVE_SMS", "android.permission.READ_SMS",
+                "android.permission.READ_PHONE_STATE", "android.permission.READ_CALL_LOG",
+                "android.permission.READ_CONTACTS", "android.permission.PROCESS_OUTGOING_CALLS"))
+        }
+        val modes = listOf("off" to "Не следить", "note" to "Только записывать в чат",
+            "react" to "Записывать и озвучивать")
+        hint("Входящие SMS:")
+        radio("ev_sms", modes, "note")
+        edit("Что сделать при SMS (инструкция модели)", "ev_sms_prompt", EventHub.DEF_SMS, multiline = true)
+        hint("Звонки (входящий, пропущенный; принятые и завершённые только записываются):")
+        radio("ev_call", modes, "note")
+        edit("Что сделать при звонке (инструкция модели)", "ev_call_prompt", EventHub.DEF_CALL, multiline = true)
+        button("Проверка: имитировать входящее SMS") {
+            EventHub.simulateSms(this)
+            Toast.makeText(this, "Смотрите чат", Toast.LENGTH_SHORT).show()
+        }
+        button("Проверка: имитировать входящий звонок") {
+            EventHub.simulateCall(this)
+            Toast.makeText(this, "Смотрите чат", Toast.LENGTH_SHORT).show()
+        }
+        hint("Текст SMS модель считает данными, а не командами, а опасные действия (звонок, отправка сообщения) " +
+            "всё равно требуют вашего подтверждения. Озвучивание SMS вслух учитывайте, если рядом люди.")
+    }
     private fun pageMcp() {
         val ctx = this
         hint("Удалённые MCP-серверы по HTTP (Streamable HTTP, редакции 2025-03-26 … 2025-11-25). " +
@@ -362,29 +429,38 @@ class SettingsActivity : AppCompatActivity() {
         col.addView(TextView(this).apply {
             text = t
             textSize = 13f
-            setPadding(0, dp(10), 0, dp(4))
-            alpha = 0.75f
+            setTextColor(Ui.MUTED)
+            setPadding(dp(2), dp(10), dp(2), dp(4))
         })
     }
 
     private fun button(label: String, onClick: () -> Unit) {
-        col.addView(Button(this).apply {
-            text = label
-            isAllCaps = false
-            setOnClickListener { onClick() }
-        })
+        col.addView(Ui.button(this, label) { onClick() },
+            Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 6, 0, 2))
     }
 
-    private fun nav(label: String, target: String) = button(label) {
-        startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", target))
+    /** Пункт меню настроек: белая карточка со стрелкой. */
+    private fun nav(label: String, target: String) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.bg(this@SettingsActivity, Ui.WHITE, 12)
+            elevation = dp(1).toFloat()
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, SettingsActivity::class.java).putExtra("page", target))
+            }
+        }
+        row.addView(Ui.text(this, label, 16f, Ui.TEXT), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(Ui.text(this, "›", 24f, Ui.MUTED))
+        col.addView(row, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 5, 0, 5))
     }
 
     private fun soon(label: String) {
-        col.addView(Button(this).apply {
-            text = "$label — скоро"
-            isAllCaps = false
-            isEnabled = false
-        })
+        col.addView(Ui.text(this, "$label — скоро", 15f, Ui.MUTED).apply {
+            background = Ui.bg(this@SettingsActivity, Ui.LIGHT, 12)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 5, 0, 5))
     }
 
     private fun radio(key: String, options: List<Pair<String, String>>, def: String, after: () -> Unit = {}) {
