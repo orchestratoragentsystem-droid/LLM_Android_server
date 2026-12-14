@@ -363,10 +363,6 @@ object Chat {
                         for (call in res.calls) results.put(runTool(call, tools))
                         msgs = results
                         mode = "delta"
-                        val results = JSONArray()
-                        for (call in res.calls) results.put(runTool(call, tools))
-                        msgs = results
-                        mode = "delta"
                     } else {
                         msgs.put(Remote.assistantCalls(res))
                         for (call in res.calls) msgs.put(runTool(call, tools))
@@ -380,7 +376,8 @@ object Chat {
                     factor *= 0.5
                     continue
                 }
-                if (e.code == 401) note("🔑 Сервер не принял ключ. Впишите ключ клиента.")
+                if (e.code == 401) note("🔑 Сервер не принял ключ. Впишите ключ клиента с экрана сервера: " +
+                    "Настройки → Модель и инструменты → Ключ клиента.")
                 else note("⚠ Сервер: ${e.message}")
                 throw e
             } catch (e: java.io.IOException) {
