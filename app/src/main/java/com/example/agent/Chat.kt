@@ -54,17 +54,19 @@ class ChatMsg(
     val images: List<String> = emptyList(),
     val ts: Long = System.currentTimeMillis(),
     var inCtx: Boolean = true,
+    val stats: String = "",
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("role", role).put("text", text).put("kind", kind)
-        .put("images", JSONArray(images)).put("ts", ts).put("inCtx", inCtx)
+        .put("images", JSONArray(images)).put("ts", ts).put("inCtx", inCtx).put("stats", stats)
 
     companion object {
         fun fromJson(o: JSONObject): ChatMsg {
             val arr = o.optJSONArray("images")
             val imgs = if (arr == null) emptyList() else List(arr.length()) { arr.getString(it) }
             return ChatMsg(o.getLong("id"), o.getString("role"), o.optString("text"),
-                o.optString("kind", "text"), imgs, o.optLong("ts"), o.optBoolean("inCtx", true))
+                o.optString("kind", "text"), imgs, o.optLong("ts"), o.optBoolean("inCtx", true),
+                o.optString("stats", ""))
         }
     }
 }
@@ -140,8 +142,7 @@ object Tokens {
     /** Промпт + описания всех включённых инструментов. */
     fun overhead(ctx: Context): Int =
         Settings.effectivePrompt(ctx).length / 3 +
-            (if (Settings.toolsOn(ctx)) 900 else 100) +
-            McpManager.tokenCost(ctx)
+            ToolRegistry.enabled(ctx).sumOf { (it.description.length + it.params.toString().length) / 3 + 10 }
 
     fun of(ctx: Context, m: ChatMsg): Int {
         if (m.role !in CTX_ROLES) return 0
@@ -297,12 +298,13 @@ object Chat {
     private suspend fun askRemote(
         app: Context, user: ChatMsg, live: Live, pin: Live, extraTokens: Int, out: FlowCollector<String>,
     ) {
+        val produced = ArrayList<ChatMsg>()
         var cur: ChatMsg? = null
         suspend fun deliver(chunk0: String) {
             val chunk = if (cur == null || ChatStore.last() !== cur) chunk0.trimStart() else chunk0
             if (chunk.isEmpty()) return
             val c = cur?.takeIf { ChatStore.last() === it }
-                ?: ChatMsg(ChatStore.newId(), "assistant", "").also { ChatStore.add(it) }
+                ?: ChatMsg(ChatStore.newId(), "assistant", "").also { produced += it; ChatStore.add(it) }
             cur = c
             c.text += chunk
             ChatStore.changed(c)
@@ -321,42 +323,79 @@ object Chat {
             val hist = ChatStore.snapshot().filter {
                 it !== user && it.inCtx && (it.role == "user" || it.role == "assistant" || it.role == "event")
             }
-            val msgs = Remote.messages(app, hist, liveAll.raw)
+            val ids = hist.map { it.id }
             val tools = ToolRegistry.enabled(app)
             val toolsJson = Remote.toolsJson(tools)
+            val sig = Remote.sigOf(Settings.effectivePrompt(app), toolsJson.toString())
+
+            // Режим сессии: если сервер уже держит этот диалог, шлём только новое сообщение, а не всю историю.
+            val useSession = Remote.sessionOk
+            val sessionId = Remote.sessionId(app)
+            val delta = useSession && Remote.seq > 0 && Remote.sig == sig && Remote.liveIds == ids
+            var mode = if (delta) "delta" else "full"
+            var seq = if (delta) Remote.seq else 0
+            var msgs: JSONArray =
+                if (delta) Remote.deltaMessages(liveAll.raw) else Remote.messages(app, hist, liveAll.raw)
             var rounds = 0
             try {
                 while (true) {
                     val stream = tools.isEmpty()
-                    val res = Remote.post(app, Remote.body(app, msgs, toolsJson, stream), stream) { deliver(it) }
+                    val sess = if (useSession) Sess(sessionId, mode, seq, sig) else null
+                    val res = Remote.post(app, Remote.body(app, msgs, toolsJson, stream), stream, sess) { deliver(it) }
+                    if (useSession) seq = (if (mode == "delta") seq else 0) + 1
                     if (!stream && res.text.isNotBlank()) deliver(res.text)
-                    if (res.calls.isEmpty()) return
+                    if (res.calls.isEmpty()) {
+                        if (useSession) {
+                            Remote.seq = seq
+                            Remote.sig = sig
+                            Remote.liveIds = ids + user.id + produced.map { it.id }
+                        }
+                        return
+                    }
                     if (++rounds > 8) {
+                        Remote.liveIds = null
                         note("⚠ Слишком много вызовов инструментов подряд, остановился")
                         return
                     }
-                    msgs.put(Remote.assistantCalls(res))
-                    for (call in res.calls) {
-                        val t = tools.firstOrNull { it.name == call.name }
-                        val result = if (t == null) Tools.err("неизвестный инструмент: ${call.name}")
-                        else t.execute(call.args)
-                        msgs.put(JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result))
+                    if (useSession) {
+                        // сервер помнит вызов, ему нужны только результаты
+                        val results = JSONArray()
+                        for (call in res.calls) results.put(runTool(call, tools))
+                        msgs = results
+                        mode = "delta"
+                        val results = JSONArray()
+                        for (call in res.calls) results.put(runTool(call, tools))
+                        msgs = results
+                        mode = "delta"
+                    } else {
+                        msgs.put(Remote.assistantCalls(res))
+                        for (call in res.calls) msgs.put(runTool(call, tools))
                     }
                 }
             } catch (e: RemoteError) {
+                Remote.liveIds = null
+                // сервер потерял диалог до начала ответа: повторяем с полной историей
+                if (e.code == 409 && useSession && rounds == 0) continue
                 if ((e.message ?: "").contains("context_length_exceeded") && attempt++ < 2) {
                     factor *= 0.5
                     continue
                 }
-                if (e.code == 401) note("🔑 Сервер не принял ключ. Впишите ключ клиента с экрана сервера: " +
-                    "Настройки → Модель и инструменты → Ключ клиента.")
+                if (e.code == 401) note("🔑 Сервер не принял ключ. Впишите ключ клиента.")
                 else note("⚠ Сервер: ${e.message}")
                 throw e
             } catch (e: java.io.IOException) {
+                Remote.liveIds = null
                 note("⚠ Нет связи с сервером: ${e.message}")
                 throw e
             }
         }
+    }
+
+    /** Выполняет вызов инструмента (с подтверждением для опасных) и возвращает сообщение role=tool. */
+    private fun runTool(call: RCall, tools: List<AgentTool>): JSONObject {
+        val t = tools.firstOrNull { it.name == call.name }
+        val result = if (t == null) Tools.err("неизвестный инструмент: ${call.name}") else t.execute(call.args)
+        return JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
     }
 
     // ---------- общее ----------
