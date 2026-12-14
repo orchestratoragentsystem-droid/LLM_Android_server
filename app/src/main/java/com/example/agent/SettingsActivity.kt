@@ -144,7 +144,7 @@ class SettingsActivity : AppCompatActivity() {
             if (Settings.serverInstalled(this)) "server" else "local") {
             AgentRuntime.invalidate(this)
             AgentService.start(this, AgentService.ACTION_REFRESH)
-        })
+        }
         edit("Адрес сервера", Settings.SRV_URL, "http://127.0.0.1:8760/v1")
         edit("Ключ клиента (с экрана сервера)", Settings.SRV_KEY, "")
         hint("Приоритет запросов этого приложения в очереди сервера (повысить выше разрешённого сервером нельзя):")
@@ -301,6 +301,7 @@ class SettingsActivity : AppCompatActivity() {
         hint("Текст SMS модель считает данными, а не командами, а опасные действия (звонок, отправка сообщения) " +
             "всё равно требуют вашего подтверждения. Озвучивание SMS вслух учитывайте, если рядом люди.")
     }
+
     private fun pageMcp() {
         val ctx = this
         hint("Удалённые MCP-серверы по HTTP (Streamable HTTP, редакции 2025-03-26 … 2025-11-25). " +
