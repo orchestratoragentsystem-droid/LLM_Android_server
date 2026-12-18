@@ -8,8 +8,8 @@ class App : Application() {
         instance = this
         // Экран ошибки живёт в отдельном процессе :crash: там не нужны ни чат, ни обработчик падений
         if (Application.getProcessName() != packageName) return
-        ChatStore.init(this)
         CrashLog.install(this)
+        runCatching { ChatStore.init(this) }
     }
 
     companion object {
