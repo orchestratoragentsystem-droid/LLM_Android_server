@@ -22,17 +22,17 @@ import java.time.ZonedDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 
-/** Â«Ð¡ÑÐ±Ð±Ð¾ÑÐ°, 24 Ð¾ÐºÑÑÐ±ÑÑ 2026 Ð³Ð¾Ð´Ð°, 19:23Â» */
+/** «Суббота, 24 октября 2026 года, 19:23» */
 fun nowRu(): String {
     val n = ZonedDateTime.now()
-    val months = listOf("ÑÐ½Ð²Ð°ÑÑ", "ÑÐµÐ²ÑÐ°Ð»Ñ", "Ð¼Ð°ÑÑÐ°", "Ð°Ð¿ÑÐµÐ»Ñ", "Ð¼Ð°Ñ", "Ð¸ÑÐ½Ñ", "Ð¸ÑÐ»Ñ",
-        "Ð°Ð²Ð³ÑÑÑÐ°", "ÑÐµÐ½ÑÑÐ±ÑÑ", "Ð¾ÐºÑÑÐ±ÑÑ", "Ð½Ð¾ÑÐ±ÑÑ", "Ð´ÐµÐºÐ°Ð±ÑÑ")
+    val months = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+        "августа", "сентября", "октября", "ноября", "декабря")
     val wd = n.dayOfWeek.getDisplayName(TextStyle.FULL, Locale("ru"))
-    return "$wd, ${n.dayOfMonth} ${months[n.monthValue - 1]} ${n.year} Ð³Ð¾Ð´Ð°, " +
+    return "$wd, ${n.dayOfMonth} ${months[n.monthValue - 1]} ${n.year} года, " +
         "%02d:%02d".format(n.hour, n.minute)
 }
 
-/** Ð§Ð°ÑÑÑ Ð¶Ð¸Ð²Ð¾Ð¹ ÑÐµÐ¿Ð»Ð¸ÐºÐ¸ Ð² Â«ÑÑÑÐ¾Ð¼Â» Ð²Ð¸Ð´Ðµ: Ð½ÑÐ¶Ð½Ð°, ÑÑÐ¾Ð±Ñ Ð¾ÑÐ¿ÑÐ°Ð²Ð¸ÑÑ ÐµÑ Ð¸ Ð²ÑÑÑÐ¾ÐµÐ½Ð½Ð¾Ð¹ Ð¼Ð¾Ð´ÐµÐ»Ð¸, Ð¸ ÑÐµÑÐ²ÐµÑÑ. */
+/** Часть живой реплики в «сыром» виде: нужна, чтобы отправить её и встроенной модели, и серверу. */
 class RawPart(val kind: String, val text: String?, val bytes: ByteArray?)   // text | image | audio (WAV)
 
 class Live(val contents: List<Content>, val raw: List<RawPart>) {
@@ -46,7 +46,7 @@ class Live(val contents: List<Content>, val raw: List<RawPart>) {
     }
 }
 
-/** Ð¡Ð¾Ð¾Ð±ÑÐµÐ½Ð¸Ðµ ÑÐ°ÑÐ°. role: user | assistant | event | tool | note. kind: text | voice | photo | video. */
+/** Сообщение чата. role: user | assistant | event | tool | note. kind: text | voice | photo | video. */
 class ChatMsg(
     val id: Long,
     val role: String,
@@ -55,7 +55,7 @@ class ChatMsg(
     val images: List<String> = emptyList(),
     val ts: Long = System.currentTimeMillis(),
     var inCtx: Boolean = true,
-    var stats: String = "",      // Ð·Ð°Ð¼ÐµÑ Ð²ÑÐµÐ¼ÐµÐ½Ð¸ Ð¿Ð¾Ð´ Ð¾ÑÐ²ÐµÑÐ¾Ð¼
+    var stats: String = "",      // замер времени под ответом
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("role", role).put("text", text).put("kind", kind)
@@ -71,9 +71,9 @@ class ChatMsg(
     }
 }
 
-/** Ð¥ÑÐ°Ð½Ð¸Ð»Ð¸ÑÐµ ÑÐ°ÑÐ°: ÑÐ¿Ð¸ÑÐ¾Ðº Ð² Ð¿Ð°Ð¼ÑÑÐ¸ + ÑÐ°Ð¹Ð» chat.jsonl + ÐºÐ°ÑÑÐ¸Ð½ÐºÐ¸ Ð² filesDir/chat. */
+/** Хранилище чата: список в памяти + файл chat.jsonl + картинки в filesDir/chat. */
 object ChatStore {
-    class Event(val kind: Int, val index: Int)   // 0 Ð´Ð¾Ð±Ð°Ð²Ð»ÐµÐ½Ð¾, 1 Ð¸Ð·Ð¼ÐµÐ½ÐµÐ½Ð¾, 2 Ð¿ÐµÑÐµÑÐ¸ÑÐ¾Ð²Ð°ÑÑ Ð²ÑÑ
+    class Event(val kind: Int, val index: Int)   // 0 добавлено, 1 изменено, 2 перерисовать всё
 
     val events = MutableSharedFlow<Event>(extraBufferCapacity = 256)
 
@@ -135,52 +135,52 @@ object ChatStore {
     }
 }
 
-/** ÐÐ°Ð¼ÐµÑÑ: ÑÐºÐ¾Ð»ÑÐºÐ¾ Ð·Ð°Ð½ÑÐ»Ð° Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ° Ð·Ð°Ð¿ÑÐ¾ÑÐ° Ð¸ Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ñ Ð¾ÑÐ²ÐµÑÐ°. ÐÐ¾ÐºÐ°Ð·ÑÐ²Ð°ÑÑÑÑ Ð¿Ð¾Ð´ Ð¾ÑÐ²ÐµÑÐ¾Ð¼ (Ð¼Ð¾Ð¶Ð½Ð¾ Ð¾ÑÐºÐ»ÑÑÐ¸ÑÑ). */
+/** Замеры: сколько заняла обработка запроса и генерация ответа. Показываются под ответом (можно отключить). */
 object Timing {
     private fun s(ms: Long) = String.format(java.util.Locale.US, "%.1f", ms / 1000.0).replace('.', ',')
 
     /**
-     * totalMs â Ð²ÑÑ Ð¾Ñ Ð¾ÑÐ¿ÑÐ°Ð²ÐºÐ¸ Ð´Ð¾ ÐºÐ¾Ð½ÑÐ° Ð¾ÑÐ²ÐµÑÐ°; firstMs â Ð´Ð¾ Ð¿ÐµÑÐ²Ð¾Ð³Ð¾ ÑÐ»Ð¾Ð²Ð° (-1, ÐµÑÐ»Ð¸ Ð½ÐµÐ¸Ð·Ð²ÐµÑÑÐ½Ð¾);
-     * queueMs Ð¸ runMs â Ð´Ð°Ð½Ð½ÑÐµ ÑÐµÑÐ²ÐµÑÐ° (-1, ÐµÑÐ»Ð¸ Ð½ÐµÑ); mode â ÐºÐ°Ðº ÑÐµÑÐ²ÐµÑ ÑÐ¾Ð±ÑÐ°Ð» Ð´Ð¸Ð°Ð»Ð¾Ð³.
+     * totalMs — всё от отправки до конца ответа; firstMs — до первого слова (-1, если неизвестно);
+     * queueMs и runMs — данные сервера (-1, если нет); mode — как сервер собрал диалог.
      */
     fun format(totalMs: Long, firstMs: Long, tokens: Int, queueMs: Long, runMs: Long,
                toolMs: Long, toolCalls: Int, mode: String,
                promptMs: Long = -1L, genMs: Long = 0L, promptN: Int = 0, genN: Int = 0, cacheN: Int = 0): String {
         val p = ArrayList<String>()
-        p += "â± ${s(totalMs)} Ñ Ð²ÑÐµÐ³Ð¾"
+        p += "⏱ ${s(totalMs)} с всего"
         if (promptMs >= 0) {
-            // llama.cpp ÑÐ¾Ð¾Ð±ÑÐ°ÐµÑ Ð²ÑÐµÐ¼Ñ Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ¸ Ð·Ð°Ð¿ÑÐ¾ÑÐ° Ð¸ Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ð¸ ÑÐ¾ÑÐ½Ð¾
-            p += "Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ° Ð·Ð°Ð¿ÑÐ¾ÑÐ° ${s(promptMs)} Ñ ($promptN ÑÐ¾Ðº." + (if (cacheN > 0) ", Ð¸Ð· ÐºÑÑÐ° $cacheN" else "") + ")"
+            // llama.cpp сообщает время обработки запроса и генерации точно
+            p += "обработка запроса ${s(promptMs)} с ($promptN ток." + (if (cacheN > 0) ", из кэша $cacheN" else "") + ")"
             if (genMs > 0 && genN > 0) {
                 val rate = String.format(java.util.Locale.US, "%.1f", genN / (genMs / 1000.0)).replace('.', ',')
-                p += "Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ñ ${s(genMs)} Ñ (â$rate ÑÐ¾Ðº/Ñ, $genN ÑÐ¾Ðº.)"
+                p += "генерация ${s(genMs)} с (≈$rate ток/с, $genN ток.)"
             }
         } else if (firstMs >= 0) {
-            p += "Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ° Ð´Ð¾ Ð¿ÐµÑÐ²Ð¾Ð³Ð¾ ÑÐ»Ð¾Ð²Ð° ${s(firstMs)} Ñ"
+            p += "обработка до первого слова ${s(firstMs)} с"
             val gen = totalMs - firstMs - toolMs
             if (gen > 100 && tokens > 0) {
                 val rate = String.format(java.util.Locale.US, "%.1f", tokens / (gen / 1000.0)).replace('.', ',')
-                p += "Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ñ ${s(gen)} Ñ (â$rate ÑÐ¾Ðº/Ñ)"
+                p += "генерация ${s(gen)} с (≈$rate ток/с)"
             }
         }
-        if (queueMs >= 0) p += "Ð¾ÑÐµÑÐµÐ´Ñ ${s(queueMs)} Ñ"
-        if (runMs >= 0) p += "Ð¼Ð¾Ð´ÐµÐ»Ñ ${s(runMs)} Ñ"
-        if (toolCalls > 0) p += "Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÑ: $toolCalls (${s(toolMs)} Ñ)"
+        if (queueMs >= 0) p += "очередь ${s(queueMs)} с"
+        if (runMs >= 0) p += "модель ${s(runMs)} с"
+        if (toolCalls > 0) p += "инструменты: $toolCalls (${s(toolMs)} с)"
         when (mode) {
-            "delta" -> p += "Ð´Ð¸Ð°Ð»Ð¾Ð³ Ð¿ÑÐ¾Ð´Ð¾Ð»Ð¶ÐµÐ½"
-            "cache" -> p += "ÐºÑÑ Ð´Ð¸Ð°Ð»Ð¾Ð³Ð°"
-            "rebuild" -> p += "Ð´Ð¸Ð°Ð»Ð¾Ð³ Ð¿ÐµÑÐµÑÐ¾Ð±ÑÐ°Ð½"
+            "delta" -> p += "диалог продолжен"
+            "cache" -> p += "кэш диалога"
+            "rebuild" -> p += "диалог пересобран"
         }
-        if (tokens > 0 && promptMs < 0) p += "â$tokens ÑÐ¾Ðº."
-        return p.joinToString(" Â· ")
+        if (tokens > 0 && promptMs < 0) p += "≈$tokens ток."
+        return p.joinToString(" · ")
     }
 }
 
-/** ÐÑÑÐ±Ð°Ñ Ð¾ÑÐµÐ½ÐºÐ° ÑÐ¾ÐºÐµÐ½Ð¾Ð²: ÑÐ¾ÑÐ½Ð¾Ðµ ÑÐ¸ÑÐ»Ð¾ Ð·Ð°Ð²Ð¸ÑÐ¸Ñ Ð¾Ñ ÑÐ¾ÐºÐµÐ½Ð¸Ð·Ð°ÑÐ¾ÑÐ° Ð¸ ÑÐ±Ð¾ÑÐºÐ¸ Ð¼Ð¾Ð´ÐµÐ»Ð¸. */
+/** Грубая оценка токенов: точное число зависит от токенизатора и сборки модели. */
 object Tokens {
     private val CTX_ROLES = setOf("user", "assistant", "event")
 
-    /** ÐÑÐ¾Ð¼Ð¿Ñ + Ð¾Ð¿Ð¸ÑÐ°Ð½Ð¸Ñ Ð²ÑÐµÑ Ð²ÐºÐ»ÑÑÑÐ½Ð½ÑÑ Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÐ¾Ð². */
+    /** Промпт + описания всех включённых инструментов. */
     fun overhead(ctx: Context): Int =
         Settings.effectivePrompt(ctx).length / 3 +
             ToolRegistry.enabled(ctx).sumOf { (it.description.length + it.params.toString().length) / 3 + 10 }
@@ -194,7 +194,7 @@ object Tokens {
         overhead(ctx) + ChatStore.snapshot().filter { it.inCtx }.sumOf { of(ctx, it) }
 }
 
-/** Ð¡ÑÑÐ°ÑÐµÐ³Ð¸Ð¸ ÑÐ¶Ð°ÑÐ¸Ñ ÐºÐ¾Ð½ÑÐµÐºÑÑÐ°: Â«startÂ» ÑÐ±Ð¸ÑÐ°ÐµÑ ÑÐ°Ð¼Ð¾Ðµ ÑÑÐ°ÑÐ¾Ðµ, Â«middleÂ» Ð´ÐµÑÐ¶Ð¸Ñ Ð¿ÐµÑÐ²ÑÐµ K Ð¸ Ð¿Ð¾ÑÐ»ÐµÐ´Ð½Ð¸Ðµ. */
+/** Стратегии сжатия контекста: «start» убирает самое старое, «middle» держит первые K и последние. */
 object Trimmer {
     private val CTX_ROLES = setOf("user", "assistant", "event")
 
@@ -215,8 +215,8 @@ object Trimmer {
             removed++
         }
         if (removed > 0) {
-            val where = if (keep > 0) "ÑÐµÑÐµÐ´Ð¸Ð½Ð°" else "Ð½Ð°ÑÐ°Ð»Ð¾"
-            Chat.note("ð§¹ ÐÐ¾Ð½ÑÐµÐºÑÑ ÑÐ¶Ð°Ñ: ÑÐ±ÑÐ°Ð½Ð¾ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ð¹ â $removed ($where)")
+            val where = if (keep > 0) "середина" else "начало"
+            Chat.note("🧹 Контекст сжат: убрано сообщений — $removed ($where)")
         }
         return removed
     }
@@ -233,7 +233,7 @@ object Chat {
 
     fun voiceLive(
         pcm: ByteArray,
-        hint: String = "Ð¡ÐµÐ¹ÑÐ°Ñ ${nowRu()}. ÐÑÐ²ÐµÑÑ Ð½Ð° ÑÐ¾, ÑÑÐ¾ ÑÐºÐ°Ð·Ð°Ð» Ð¿Ð¾Ð»ÑÐ·Ð¾Ð²Ð°ÑÐµÐ»Ñ.",
+        hint: String = "Сейчас ${nowRu()}. Ответь на то, что сказал пользователь.",
         media: Live? = null,
     ): Live {
         var l = Live.audio(Wav.wrap(pcm))
@@ -242,10 +242,10 @@ object Chat {
     }
 
     /**
-     * ÐÐ´Ð¸Ð½ÑÐ¹ ÑÐ°Ñ: ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ðµ Ð¿Ð¾Ð»ÑÐ·Ð¾Ð²Ð°ÑÐµÐ»Ñ Ð¿Ð¾Ð¿Ð°Ð´Ð°ÐµÑ Ð² Ð¸ÑÑÐ¾ÑÐ¸Ñ, ÐºÐ¾Ð½ÑÐµÐºÑÑ Ð¿ÑÐ¸ Ð½ÐµÐ¾Ð±ÑÐ¾Ð´Ð¸Ð¼Ð¾ÑÑÐ¸ ÑÐ¶Ð¸Ð¼Ð°ÐµÑÑÑ,
-     * Ð¾ÑÐ²ÐµÑ ÑÑÑÐ¸Ð¼Ð¸ÑÑÑ Ð¸ ÑÐ¾Ð¶Ðµ Ð¿Ð¸ÑÐµÑÑÑ Ð² Ð¸ÑÑÐ¾ÑÐ¸Ñ. Ð Ð°Ð±Ð¾ÑÐ°ÐµÑ Ð¸ ÑÐ¾ Ð²ÑÑÑÐ¾ÐµÐ½Ð½Ð¾Ð¹ Ð¼Ð¾Ð´ÐµÐ»ÑÑ, Ð¸ Ñ ÑÐµÑÐ²ÐµÑÐ¾Ð¼
-     * (ÐÐ°ÑÑÑÐ¾Ð¹ÐºÐ¸ â ÐÐ¾Ð´ÐµÐ»Ñ Ð¸ Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÑ). live â ÑÐ¾, ÑÑÐ¾ ÑÐµÐ°Ð»ÑÐ½Ð¾ ÑÐ¹Ð´ÑÑ Ð² Ð¼Ð¾Ð´ÐµÐ»Ñ (Ð½Ð°Ð¿ÑÐ¸Ð¼ÐµÑ, Ð·Ð²ÑÐº),
-     * Ð° user â ÑÐ¾, ÑÑÐ¾ Ð²Ð¸Ð´Ð¸Ñ ÑÐ°Ñ (ÑÐ°ÑÑÐ¸ÑÑÐ¾Ð²ÐºÐ°).
+     * Единый чат: сообщение пользователя попадает в историю, контекст при необходимости сжимается,
+     * ответ стримится и тоже пишется в историю. Работает и со встроенной моделью, и с сервером
+     * (Настройки → Модель и инструменты). live — то, что реально уйдёт в модель (например, звук),
+     * а user — то, что видит чат (расшифровка).
      */
     fun ask(ctx: Context, user: ChatMsg, live: Live, extraTokens: Int = 0): Flow<String> = flow {
         val app = ctx.applicationContext
@@ -264,7 +264,7 @@ object Chat {
         }
     }.flowOn(Dispatchers.IO)
 
-    // ---------- Ð²ÑÑÑÐ¾ÐµÐ½Ð½Ð°Ñ Ð¼Ð¾Ð´ÐµÐ»Ñ ----------
+    // ---------- встроенная модель ----------
 
     private suspend fun askLocal(
         app: Context, user: ChatMsg, live: Live, pin: Live, extraTokens: Int, out: FlowCollector<String>,
@@ -276,7 +276,7 @@ object Chat {
         var attempt = 0
         var factor = 1.0
         while (true) {
-            // Ð¿ÑÐ¸ Ð¿Ð¾Ð²ÑÐ¾ÑÐµ Ð¿Ð¾ÑÐ»Ðµ Ð¾ÑÐ¸Ð±ÐºÐ¸ Ð½Ð°Ð¿Ð¾Ð¼Ð¸Ð½Ð°Ð½Ð¸Ðµ Ð¾ ÐºÐ°ÑÑÐ¸Ð½ÐºÐµ Ð½Ðµ Ð¿ÑÐ¸ÐºÐ»Ð°Ð´ÑÐ²Ð°ÐµÐ¼
+            // при повторе после ошибки напоминание о картинке не прикладываем
             val usePin = attempt == 0 && pin.contents.isNotEmpty()
             val parts = if (usePin) pin.contents + live.contents else live.contents
             val liveC = Contents.of(*parts.toTypedArray())
@@ -298,7 +298,7 @@ object Chat {
                 conv.sendMessageAsync(liveC).collect { m ->
                     val chunk0 = m.toString()
                     if (chunk0.isEmpty()) return@collect
-                    // Ð¿ÑÐ¾Ð±ÐµÐ»Ñ Ð¸ Ð¿ÐµÑÐµÐ²Ð¾Ð´Ñ ÑÑÑÐ¾Ðº Ð² Ð½Ð°ÑÐ°Ð»Ðµ Ð¾ÑÐ²ÐµÑÐ° Ð¿ÑÐ¾Ð¿ÑÑÐºÐ°ÐµÐ¼: Ð¸Ð½Ð°ÑÐµ ÑÐ¾Ð¶Ð´Ð°ÑÑÑÑ Ð¿ÑÑÑÑÐµ Ð¿ÑÐ·ÑÑÐ¸
+                    // пробелы и переводы строк в начале ответа пропускаем: иначе рождаются пустые пузыри
                     val chunk = if (cur == null || ChatStore.last() !== cur) chunk0.trimStart() else chunk0
                     if (chunk.isEmpty()) return@collect
                     emitted = true
@@ -326,22 +326,22 @@ object Chat {
                 if (emitted || attempt++ >= 1) {
                     val msg = e.message ?: e.toString()
                     val tip = if (msg.contains("embedding buffer") || msg.contains("state entries"))
-                        "\nÐ¡Ð¾Ð¾Ð±ÑÐµÐ½Ð¸Ðµ (ÐºÐ°ÑÑÐ¸Ð½ÐºÐ¸, Ð·Ð²ÑÐº) Ð½Ðµ Ð¿Ð¾Ð¼ÐµÑÐ°ÐµÑÑÑ Ð² Ð¾ÐºÐ½Ð¾ Ð¼Ð¾Ð´ÐµÐ»Ð¸: ÑÐ¼ÐµÐ½ÑÑÐ¸ÑÐµ ÐºÐ°ÑÑÐ¸Ð½ÐºÐ¸, " +
-                            "ÑÐ²ÐµÐ»Ð¸ÑÑÑÐµ Ð¾ÐºÐ½Ð¾ Ð² Ð½Ð°ÑÑÑÐ¾Ð¹ÐºÐ°Ñ (ÐÐ¾Ð½ÑÐµÐºÑÑ ÑÐ°ÑÐ°) Ð¸Ð»Ð¸ Ð¾ÑÐ¸ÑÑÐ¸ÑÐµ ÑÐ°Ñ."
+                        "\nСообщение (картинки, звук) не помещается в окно модели: уменьшите картинки, " +
+                            "увеличьте окно в настройках (Контекст чата) или очистите чат."
                     else ""
-                    note("â  ÐÑÐ¸Ð±ÐºÐ° Ð¼Ð¾Ð´ÐµÐ»Ð¸: $msg$tip")
+                    note("⚠ Ошибка модели: $msg$tip")
                     throw e
                 }
-                factor *= 0.5    // Ð²ÐµÑÐ¾ÑÑÐ½Ð¾ Ð¿ÐµÑÐµÐ¿Ð¾Ð»Ð½ÐµÐ½ ÐºÐ¾Ð½ÑÐµÐºÑÑ: ÑÐ¶Ð¸Ð¼Ð°ÐµÐ¼ ÑÐ¸Ð»ÑÐ½ÐµÐµ Ð¸ Ð¿ÑÐ¾Ð±ÑÐµÐ¼ ÐµÑÑ ÑÐ°Ð·
+                factor *= 0.5    // вероятно переполнен контекст: сжимаем сильнее и пробуем ещё раз
             }
         }
     }
 
-    // ---------- ÑÐµÑÐ²ÐµÑ ----------
+    // ---------- сервер ----------
 
     /**
-     * ÐÐ°Ð¿ÑÐ¾Ñ Ðº ÑÐµÑÐ²ÐµÑÑ Ð¼Ð¾Ð´ÐµÐ»Ð¸. ÐÑÐ»Ð¸ Ñ Ð¼Ð¾Ð´ÐµÐ»Ð¸ ÐµÑÑÑ Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÑ, ÑÐµÑÐ²ÐµÑ Ð¾ÑÐ²ÐµÑÐ°ÐµÑ ÑÐµÐ»Ð¸ÐºÐ¾Ð¼ Ð¸ Ð¼Ð¾Ð¶ÐµÑ Ð²ÐµÑÐ½ÑÑÑ
-     * tool_calls: Ð¿ÑÐ¸Ð»Ð¾Ð¶ÐµÐ½Ð¸Ðµ Ð²ÑÐ¿Ð¾Ð»Ð½ÑÐµÑ Ð¸Ñ (Ñ Ð¿Ð¾Ð´ÑÐ²ÐµÑÐ¶Ð´ÐµÐ½Ð¸ÑÐ¼Ð¸) Ð¸ Ð¿ÑÐ¸ÑÑÐ»Ð°ÐµÑ ÑÐµÐ·ÑÐ»ÑÑÐ°ÑÑ ÑÐ»ÐµÐ´ÑÑÑÐ¸Ð¼ Ð·Ð°Ð¿ÑÐ¾ÑÐ¾Ð¼.
+     * Запрос к серверу модели. Если у модели есть инструменты, сервер отвечает целиком и может вернуть
+     * tool_calls: приложение выполняет их (с подтверждениями) и присылает результаты следующим запросом.
      */
     private suspend fun askRemote(
         app: Context, user: ChatMsg, live: Live, pin: Live, extraTokens: Int, out: FlowCollector<String>,
@@ -356,7 +356,7 @@ object Chat {
         var srvRun = 0L
         var haveSrv = false
         var srvMode = ""
-        var haveLl = false          // Ð¾ÑÐ²ÐµÑ llama.cpp: Ñ Ð½ÐµÐ³Ð¾ ÑÐµÑÑÐ½ÑÐµ Ð·Ð°Ð¼ÐµÑÑ Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ¸ Ð¸ Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ð¸
+        var haveLl = false          // ответ llama.cpp: у него честные замеры обработки и генерации
         var llPromptMs = 0L
         var llGenMs = 0L
         var llPromptN = 0
@@ -408,15 +408,15 @@ object Chat {
             val toolsJson = Remote.toolsJson(tools)
             val sig = Remote.sigOf(Settings.effectivePrompt(app), toolsJson.toString())
 
-            // Ð ÐµÐ¶Ð¸Ð¼ ÑÐµÑÑÐ¸Ð¸: ÐµÑÐ»Ð¸ ÑÐµÑÐ²ÐµÑ ÑÐ¶Ðµ Ð´ÐµÑÐ¶Ð¸Ñ ÑÑÐ¾Ñ ÑÑÐ¾Ñ Ð´Ð¸Ð°Ð»Ð¾Ð³, ÑÐ»ÑÐ¼ ÑÐ¾Ð»ÑÐºÐ¾ Ð½Ð¾Ð²Ð¾Ðµ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ðµ, Ð° Ð½Ðµ Ð²ÑÑ Ð¸ÑÑÐ¾ÑÐ¸Ñ.
+            // Режим сессии: если сервер уже держит этот диалог, шлём только новое сообщение, а не всю историю.
             val useSession = Remote.sessionOk
             val sessionId = Remote.sessionId(app)
             val delta = useSession && Remote.seq > 0 && Remote.sig == sig && Remote.liveIds == ids
             var mode = if (delta) "delta" else "full"
             var seq = if (delta) Remote.seq else 0
-            // Ð¡ÐµÑÐ²ÐµÑ Ð±ÐµÐ· Ð¿Ð¾Ð´Ð´ÐµÑÐ¶ÐºÐ¸ Ð·Ð²ÑÐºÐ° (llama.cpp Ð±ÐµÐ· Ð°ÑÐ´Ð¸Ð¾-Ð¿ÑÐ¾ÐµÐºÑÐ¾ÑÐ°): Ð²Ð¼ÐµÑÑÐ¾ Ð·Ð²ÑÐºÐ° Ð¾ÑÐ¿ÑÐ°Ð²Ð»ÑÐµÐ¼ ÑÐ°ÑÑÐ¸ÑÑÐ¾Ð²ÐºÑ
+            // Сервер без поддержки звука (llama.cpp без аудио-проектора): вместо звука отправляем расшифровку
             val raw = if (!Remote.audioOk && liveAll.raw.any { it.kind == "audio" })
-                liveAll.raw.filter { it.kind != "audio" } + RawPart("text", "ÐÐ¾Ð»ÑÐ·Ð¾Ð²Ð°ÑÐµÐ»Ñ ÑÐºÐ°Ð·Ð°Ð» Ð³Ð¾Ð»Ð¾ÑÐ¾Ð¼: Â«${user.text}Â»", null)
+                liveAll.raw.filter { it.kind != "audio" } + RawPart("text", "Пользователь сказал голосом: «${user.text}»", null)
             else liveAll.raw
             var msgs: JSONArray =
                 if (delta) Remote.deltaMessages(raw) else Remote.messages(app, hist, raw)
@@ -457,11 +457,11 @@ object Chat {
                     }
                     if (++rounds > 8) {
                         Remote.liveIds = null
-                        note("â  Ð¡Ð»Ð¸ÑÐºÐ¾Ð¼ Ð¼Ð½Ð¾Ð³Ð¾ Ð²ÑÐ·Ð¾Ð²Ð¾Ð² Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÐ¾Ð² Ð¿Ð¾Ð´ÑÑÐ´, Ð¾ÑÑÐ°Ð½Ð¾Ð²Ð¸Ð»ÑÑ")
+                        note("⚠ Слишком много вызовов инструментов подряд, остановился")
                         return
                     }
                     if (useSession) {
-                        // ÑÐµÑÐ²ÐµÑ Ð¿Ð¾Ð¼Ð½Ð¸Ñ Ð²ÑÐ·Ð¾Ð², ÐµÐ¼Ñ Ð½ÑÐ¶Ð½Ñ ÑÐ¾Ð»ÑÐºÐ¾ ÑÐµÐ·ÑÐ»ÑÑÐ°ÑÑ
+                        // сервер помнит вызов, ему нужны только результаты
                         val results = JSONArray()
                         for (call in res.calls) results.put(timedTool(call, tools))
                         msgs = results
@@ -473,34 +473,34 @@ object Chat {
                 }
             } catch (e: RemoteError) {
                 Remote.liveIds = null
-                // ÑÐµÑÐ²ÐµÑ Ð¿Ð¾ÑÐµÑÑÐ» Ð´Ð¸Ð°Ð»Ð¾Ð³ Ð´Ð¾ Ð½Ð°ÑÐ°Ð»Ð° Ð¾ÑÐ²ÐµÑÐ°: Ð¿Ð¾Ð²ÑÐ¾ÑÑÐµÐ¼ Ñ Ð¿Ð¾Ð»Ð½Ð¾Ð¹ Ð¸ÑÑÐ¾ÑÐ¸ÐµÐ¹
+                // сервер потерял диалог до начала ответа: повторяем с полной историей
                 if (e.code == 409 && useSession && rounds == 0) continue
                 if ((e.message ?: "").contains("context_length_exceeded") && attempt++ < 2) {
                     factor *= 0.5
                     continue
                 }
-                if (e.code == 401) note("ð Ð¡ÐµÑÐ²ÐµÑ Ð½Ðµ Ð¿ÑÐ¸Ð½ÑÐ» ÐºÐ»ÑÑ. ÐÐ¿Ð¸ÑÐ¸ÑÐµ ÐºÐ»ÑÑ ÐºÐ»Ð¸ÐµÐ½ÑÐ° Ñ ÑÐºÑÐ°Ð½Ð° ÑÐµÑÐ²ÐµÑÐ°: " +
-                    "ÐÐ°ÑÑÑÐ¾Ð¹ÐºÐ¸ â ÐÐ¾Ð´ÐµÐ»Ñ Ð¸ Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÑ â ÐÐ»ÑÑ ÐºÐ»Ð¸ÐµÐ½ÑÐ°.")
-                else note("â  Ð¡ÐµÑÐ²ÐµÑ: ${e.message}")
+                if (e.code == 401) note("🔑 Сервер не принял ключ. Впишите ключ клиента с экрана сервера: " +
+                    "Настройки → Модель и инструменты → Ключ клиента.")
+                else note("⚠ Сервер: ${e.message}")
                 throw e
             } catch (e: java.io.IOException) {
                 Remote.liveIds = null
-                note("â  ÐÐµÑ ÑÐ²ÑÐ·Ð¸ Ñ ÑÐµÑÐ²ÐµÑÐ¾Ð¼: ${e.message}")
+                note("⚠ Нет связи с сервером: ${e.message}")
                 throw e
             }
         }
     }
 
-    /** ÐÑÐ¿Ð¾Ð»Ð½ÑÐµÑ Ð²ÑÐ·Ð¾Ð² Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½ÑÐ° (Ñ Ð¿Ð¾Ð´ÑÐ²ÐµÑÐ¶Ð´ÐµÐ½Ð¸ÐµÐ¼ Ð´Ð»Ñ Ð¾Ð¿Ð°ÑÐ½ÑÑ) Ð¸ Ð²Ð¾Ð·Ð²ÑÐ°ÑÐ°ÐµÑ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ðµ role=tool. */
+    /** Выполняет вызов инструмента (с подтверждением для опасных) и возвращает сообщение role=tool. */
     private fun runTool(call: RCall, tools: List<AgentTool>): JSONObject {
         val t = tools.firstOrNull { it.name == call.name }
-        val result = if (t == null) Tools.err("Ð½ÐµÐ¸Ð·Ð²ÐµÑÑÐ½ÑÐ¹ Ð¸Ð½ÑÑÑÑÐ¼ÐµÐ½Ñ: ${call.name}") else t.execute(call.args)
+        val result = if (t == null) Tools.err("неизвестный инструмент: ${call.name}") else t.execute(call.args)
         return JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
     }
 
-    // ---------- Ð¾Ð±ÑÐµÐµ ----------
+    // ---------- общее ----------
 
-    /** ÐÐ¾ÑÐ»ÐµÐ´Ð½ÑÑ ÐºÐ°ÑÑÐ¸Ð½ÐºÐ°/Ð²Ð¸Ð´ÐµÐ¾ Ð¸Ð· ÐºÐ¾Ð½ÑÐµÐºÑÑÐ°: Ð¿ÑÐ¸ÐºÐ»Ð°Ð´ÑÐ²Ð°ÐµÐ¼ Ð·Ð°Ð½Ð¾Ð²Ð¾ (ÑÐ¼ÐµÐ½ÑÑÐµÐ½Ð½Ð¾Ð¹) Ðº ÑÐ»ÐµÐ´ÑÑÑÐ¸Ð¼ ÑÐµÐ¿Ð»Ð¸ÐºÐ°Ð¼. */
+    /** Последняя картинка/видео из контекста: прикладываем заново (уменьшенной) к следующим репликам. */
     private fun pinnedLive(ctx: Context, user: ChatMsg): Live {
         val turns = Settings.pinTurns(ctx)
         if (turns <= 0 || user.images.isNotEmpty()) return Live.EMPTY
@@ -511,8 +511,8 @@ object Chat {
         if (idx < 0) return Live.EMPTY
         if (msgs.drop(idx + 1).count { it.role == "user" } >= turns) return Live.EMPTY
         val m = msgs[idx]
-        var l = Live.text("(ÐÐ°Ð¿Ð¾Ð¼Ð¸Ð½Ð°Ð½Ð¸Ðµ: ÑÑÐ¾ ${if (m.kind == "video") "ÐºÐ°Ð´ÑÑ Ð²Ð¸Ð´ÐµÐ¾" else "Ð¸Ð·Ð¾Ð±ÑÐ°Ð¶ÐµÐ½Ð¸Ðµ"} " +
-            "Ð¸Ð· Ð¿ÑÐµÐ´ÑÐ´ÑÑÐµÐ³Ð¾ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ, Ð²Ð¾Ð¿ÑÐ¾Ñ Ð¼Ð¾Ð¶ÐµÑ Ð¾ÑÐ½Ð¾ÑÐ¸ÑÑÑÑ Ð¾ Ð½ÐµÐ¼Ñ.)")
+        var l = Live.text("(Напоминание: это ${if (m.kind == "video") "кадры видео" else "изображение"} " +
+            "из предыдущего сообщения, вопрос может относиться к нему.)")
         for (img in m.images.take(3)) {
             val f = ChatStore.imageFile(img)
             if (f.exists()) l = l + Live.image(MediaUtil.downscale(f.readBytes(), 384))
@@ -520,12 +520,12 @@ object Chat {
         return l
     }
 
-    /** ÐÑÑÐ¾ÑÐ¸Ñ -> ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ Ð´Ð»Ñ Ð²ÑÑÑÐ¾ÐµÐ½Ð½Ð¾Ð¹ Ð¼Ð¾Ð´ÐµÐ»Ð¸. Ð Ð¾Ð»Ð¸ ÑÐµÑÐµÐ´ÑÑÑÑÑ user/model, ÑÐ²Ð¾ÑÑ Ð²ÑÐµÐ³Ð´Ð° model. */
+    /** История -> сообщения для встроенной модели. Роли чередуются user/model, хвост всегда model. */
     private fun buildInitial(hist: List<ChatMsg>): List<Message> {
         val out = ArrayList<Message>()
         val up = ArrayList<Content>()
         val mt = StringBuilder()
-        var mode = 0   // 0 Ð¿Ð¾ÐºÐ° Ð½ÐµÑ, 1 Ð½Ð°Ð±Ð¸ÑÐ°ÐµÐ¼ user, 2 Ð½Ð°Ð±Ð¸ÑÐ°ÐµÐ¼ model
+        var mode = 0   // 0 пока нет, 1 набираем user, 2 набираем model
 
         fun closeUser() {
             if (up.isNotEmpty()) out += Message.user(Contents.of(*up.toTypedArray()))
@@ -546,21 +546,21 @@ object Chat {
             } else {
                 if (mode == 2) { closeModel(); mode = 1 }
                 if (mode == 0) mode = 1
-                if (m.kind == "video") up += Content.Text("ÐÐ°Ð´ÑÑ Ð²Ð¸Ð´ÐµÐ¾ Ð¿Ð¾ Ð¿Ð¾ÑÑÐ´ÐºÑ:")
+                if (m.kind == "video") up += Content.Text("Кадры видео по порядку:")
                 for (img in m.images) {
                     val f = ChatStore.imageFile(img)
                     if (f.exists()) up += Content.ImageBytes(f.readBytes())
                 }
                 val prefix = when {
-                    m.role == "event" -> "[Ð¡Ð¾Ð±ÑÑÐ¸Ðµ] "
-                    m.kind == "voice" -> "[ÐÐ¾Ð»Ð¾Ñ] "
+                    m.role == "event" -> "[Событие] "
+                    m.kind == "voice" -> "[Голос] "
                     else -> ""
                 }
                 val t = prefix + m.text
                 if (t.isNotBlank()) up += Content.Text(t)
             }
         }
-        if (mode == 2) closeModel()   // Ð½ÐµÐ·Ð°Ð²ÐµÑÑÑÐ½Ð½ÑÑ ÑÐµÐ¿Ð»Ð¸ÐºÑ Ð¿Ð¾Ð»ÑÐ·Ð¾Ð²Ð°ÑÐµÐ»Ñ Ð² ÐºÐ¾Ð½ÑÐµ Ð¿ÑÐ¾Ð¿ÑÑÐºÐ°ÐµÐ¼
+        if (mode == 2) closeModel()   // незавершённую реплику пользователя в конце пропускаем
         return out
     }
 }
