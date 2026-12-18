@@ -98,7 +98,7 @@ class ModelHost(private val ctx: Context) {
         val phone = when {
             !Settings.toolsOn(ctx) -> emptyList()
             Settings.toolsImpl(ctx) == "kotlin" -> listOf(tool(PhoneTools(ctx)))
-            else -> ToolRegistry.builtin(ctx).map { tool(it) }
+            else -> ToolRegistry.enabledBuiltin(ctx).map { tool(it) }
         }
         val toolList = phone + mcp
         val prompt = Contents.of(Settings.effectivePrompt(ctx))
