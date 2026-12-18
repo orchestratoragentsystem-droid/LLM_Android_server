@@ -13,18 +13,19 @@ class RCall(val id: String, val name: String, val args: String)
 
 class RResult(val text: String, val calls: List<RCall>, val finish: String, val timings: JSONObject? = null)
 
-/** Заголовки режима сессии: продолжение диалога на сервере без повторной отправки истории. */
+/** ÐÐ°Ð³Ð¾Ð»Ð¾Ð²ÐºÐ¸ ÑÐµÐ¶Ð¸Ð¼Ð° ÑÐµÑÑÐ¸Ð¸: Ð¿ÑÐ¾Ð´Ð¾Ð»Ð¶ÐµÐ½Ð¸Ðµ Ð´Ð¸Ð°Ð»Ð¾Ð³Ð° Ð½Ð° ÑÐµÑÐ²ÐµÑÐµ Ð±ÐµÐ· Ð¿Ð¾Ð²ÑÐ¾ÑÐ½Ð¾Ð¹ Ð¾ÑÐ¿ÑÐ°Ð²ÐºÐ¸ Ð¸ÑÑÐ¾ÑÐ¸Ð¸. */
 class Sess(val id: String, val mode: String, val seq: Int, val conf: String)
 
-/** Клиент к серверу модели (OpenAI-совместимый API): сообщения, потоковый и обычный ответ, проверка связи. */
+/** ÐÐ»Ð¸ÐµÐ½Ñ Ðº ÑÐµÑÐ²ÐµÑÑ Ð¼Ð¾Ð´ÐµÐ»Ð¸ (OpenAI-ÑÐ¾Ð²Ð¼ÐµÑÑÐ¸Ð¼ÑÐ¹ API): ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ, Ð¿Ð¾ÑÐ¾ÐºÐ¾Ð²ÑÐ¹ Ð¸ Ð¾Ð±ÑÑÐ½ÑÐ¹ Ð¾ÑÐ²ÐµÑ, Ð¿ÑÐ¾Ð²ÐµÑÐºÐ° ÑÐ²ÑÐ·Ð¸. */
 object Remote {
 
-    /** Сервер умеет режим сессии (проверяется по /health). */
+    /** Ð¡ÐµÑÐ²ÐµÑ ÑÐ¼ÐµÐµÑ ÑÐµÐ¶Ð¸Ð¼ ÑÐµÑÑÐ¸Ð¸ (Ð¿ÑÐ¾Ð²ÐµÑÑÐµÑÑÑ Ð¿Ð¾ /health). */
     @Volatile var sessionOk = false
-    @Volatile var liveIds: List<Long>? = null     // какие сообщения чата уже в диалоге на сервере
+    @Volatile var audioOk = true      // Ð¿ÑÐ¸Ð½Ð¸Ð¼Ð°ÐµÑ Ð»Ð¸ ÑÐµÑÐ²ÐµÑ Ð·Ð²ÑÐº (llama.cpp ÑÐ¾Ð¾Ð±ÑÐ°ÐµÑ ÑÑÐ¾ Ð² /props)
+    @Volatile var liveIds: List<Long>? = null     // ÐºÐ°ÐºÐ¸Ðµ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ ÑÐ°ÑÐ° ÑÐ¶Ðµ Ð² Ð´Ð¸Ð°Ð»Ð¾Ð³Ðµ Ð½Ð° ÑÐµÑÐ²ÐµÑÐµ
     @Volatile var seq = 0
     @Volatile var sig = ""
-    private const val KEEP_IMAGES = 2             // картинок из истории при полной пересборке диалога
+    private const val KEEP_IMAGES = 2             // ÐºÐ°ÑÑÐ¸Ð½Ð¾Ðº Ð¸Ð· Ð¸ÑÑÐ¾ÑÐ¸Ð¸ Ð¿ÑÐ¸ Ð¿Ð¾Ð»Ð½Ð¾Ð¹ Ð¿ÐµÑÐµÑÐ±Ð¾ÑÐºÐµ Ð´Ð¸Ð°Ð»Ð¾Ð³Ð°
 
     fun sessionId(ctx: Context): String {
         val cur = Settings.str(ctx, "srv_session", "")
@@ -42,14 +43,14 @@ object Remote {
         return md.digest().joinToString("") { "%02x".format(it) }.take(16)
     }
 
-    /** Только новая реплика: остальное уже в диалоге на сервере. */
+    /** Ð¢Ð¾Ð»ÑÐºÐ¾ Ð½Ð¾Ð²Ð°Ñ ÑÐµÐ¿Ð»Ð¸ÐºÐ°: Ð¾ÑÑÐ°Ð»ÑÐ½Ð¾Ðµ ÑÐ¶Ðµ Ð² Ð´Ð¸Ð°Ð»Ð¾Ð³Ðµ Ð½Ð° ÑÐµÑÐ²ÐµÑÐµ. */
     fun deltaMessages(live: List<RawPart>): JSONArray =
         JSONArray().put(JSONObject().put("role", "user").put("content", rawToJson(live)))
 
     fun base(ctx: Context): String = Settings.str(ctx, Settings.SRV_URL, "http://127.0.0.1:8760/v1").trim().trimEnd('/')
     private fun key(ctx: Context) = Settings.str(ctx, Settings.SRV_KEY, "").trim()
 
-    // ---------- сообщения ----------
+    // ---------- ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ ----------
 
     private fun textPart(t: String) = JSONObject().put("type", "text").put("text", t)
 
@@ -70,11 +71,11 @@ object Remote {
         return a
     }
 
-    /** system + история чата + текущая реплика. */
+    /** system + Ð¸ÑÑÐ¾ÑÐ¸Ñ ÑÐ°ÑÐ° + ÑÐµÐºÑÑÐ°Ñ ÑÐµÐ¿Ð»Ð¸ÐºÐ°. */
     fun messages(ctx: Context, hist: List<ChatMsg>, live: List<RawPart>): JSONArray {
         val arr = JSONArray()
         arr.put(JSONObject().put("role", "system").put("content", Settings.effectivePrompt(ctx)))
-        // картинки старше последних KEEP_IMAGES заменяем пометкой: их повторная обработка сильно замедляет ответ
+        // ÐºÐ°ÑÑÐ¸Ð½ÐºÐ¸ ÑÑÐ°ÑÑÐµ Ð¿Ð¾ÑÐ»ÐµÐ´Ð½Ð¸Ñ KEEP_IMAGES Ð·Ð°Ð¼ÐµÐ½ÑÐµÐ¼ Ð¿Ð¾Ð¼ÐµÑÐºÐ¾Ð¹: Ð¸Ñ Ð¿Ð¾Ð²ÑÐ¾ÑÐ½Ð°Ñ Ð¾Ð±ÑÐ°Ð±Ð¾ÑÐºÐ° ÑÐ¸Ð»ÑÐ½Ð¾ Ð·Ð°Ð¼ÐµÐ´Ð»ÑÐµÑ Ð¾ÑÐ²ÐµÑ
         val withImg = hist.indices.filter { hist[it].images.isNotEmpty() }.takeLast(KEEP_IMAGES).toSet()
         for ((idx, m) in hist.withIndex()) {
             if (m.role == "assistant") {
@@ -82,17 +83,17 @@ object Remote {
             } else {
                 val parts = JSONArray()
                 if (m.images.isNotEmpty() && idx !in withImg) {
-                    parts.put(textPart("[${if (m.kind == "video") "видео" else "фото"} из прошлого сообщения здесь не показано]"))
+                    parts.put(textPart("[${if (m.kind == "video") "Ð²Ð¸Ð´ÐµÐ¾" else "ÑÐ¾ÑÐ¾"} Ð¸Ð· Ð¿ÑÐ¾ÑÐ»Ð¾Ð³Ð¾ ÑÐ¾Ð¾Ð±ÑÐµÐ½Ð¸Ñ Ð·Ð´ÐµÑÑ Ð½Ðµ Ð¿Ð¾ÐºÐ°Ð·Ð°Ð½Ð¾]"))
                 } else {
-                    if (m.kind == "video") parts.put(textPart("Кадры видео по порядку:"))
+                    if (m.kind == "video") parts.put(textPart("ÐÐ°Ð´ÑÑ Ð²Ð¸Ð´ÐµÐ¾ Ð¿Ð¾ Ð¿Ð¾ÑÑÐ´ÐºÑ:"))
                     for (img in m.images) {
                         val f = ChatStore.imageFile(img)
                         if (f.exists()) parts.put(imagePart(f.readBytes()))
                     }
                 }
                 val prefix = when {
-                    m.role == "event" -> "[Событие] "
-                    m.kind == "voice" -> "[Голос] "
+                    m.role == "event" -> "[Ð¡Ð¾Ð±ÑÑÐ¸Ðµ] "
+                    m.kind == "voice" -> "[ÐÐ¾Ð»Ð¾Ñ] "
                     else -> ""
                 }
                 val t = prefix + m.text
@@ -130,9 +131,9 @@ object Remote {
         return o
     }
 
-    // ---------- запрос ----------
+    // ---------- Ð·Ð°Ð¿ÑÐ¾Ñ ----------
 
-    /** Блокирующий вызов: выполнять только на потоке ввода-вывода. onDelta получает куски потокового ответа. */
+    /** ÐÐ»Ð¾ÐºÐ¸ÑÑÑÑÐ¸Ð¹ Ð²ÑÐ·Ð¾Ð²: Ð²ÑÐ¿Ð¾Ð»Ð½ÑÑÑ ÑÐ¾Ð»ÑÐºÐ¾ Ð½Ð° Ð¿Ð¾ÑÐ¾ÐºÐµ Ð²Ð²Ð¾Ð´Ð°-Ð²ÑÐ²Ð¾Ð´Ð°. onDelta Ð¿Ð¾Ð»ÑÑÐ°ÐµÑ ÐºÑÑÐºÐ¸ Ð¿Ð¾ÑÐ¾ÐºÐ¾Ð²Ð¾Ð³Ð¾ Ð¾ÑÐ²ÐµÑÐ°. */
     suspend fun post(ctx: Context, body: JSONObject, stream: Boolean, sess: Sess?, onDelta: suspend (String) -> Unit): RResult {
         Net.check(ctx, base(ctx))
         val c = URL(base(ctx) + "/chat/completions").openConnection() as HttpURLConnection
@@ -140,7 +141,7 @@ object Remote {
             c.requestMethod = "POST"
             c.doOutput = true
             c.connectTimeout = 10_000
-            c.readTimeout = 900_000     // очередь на сервере + генерация
+            c.readTimeout = 900_000     // Ð¾ÑÐµÑÐµÐ´Ñ Ð½Ð° ÑÐµÑÐ²ÐµÑÐµ + Ð³ÐµÐ½ÐµÑÐ°ÑÐ¸Ñ
             c.setRequestProperty("Content-Type", "application/json")
             key(ctx).takeIf { it.isNotEmpty() }?.let { c.setRequestProperty("Authorization", "Bearer $it") }
             c.setRequestProperty("X-Priority", Settings.str(ctx, Settings.SRV_PRIORITY, "normal"))
@@ -185,17 +186,17 @@ object Remote {
 
     private suspend fun readStream(c: HttpURLConnection, onDelta: suspend (String) -> Unit): RResult {
         val text = StringBuilder()
-        val calls = HashMap<Int, Array<StringBuilder>>()   // индекс → [id, имя, аргументы]
+        val calls = HashMap<Int, Array<StringBuilder>>()   // Ð¸Ð½Ð´ÐµÐºÑ â [id, Ð¸Ð¼Ñ, Ð°ÑÐ³ÑÐ¼ÐµÐ½ÑÑ]
         var finish = "stop"
         var timings: JSONObject? = null
         c.inputStream.bufferedReader().use { r ->
             while (true) {
                 val line = r.readLine() ?: break
-                if (!line.startsWith("data:")) continue          // комментарии «: queued position=N» пропускаем
+                if (!line.startsWith("data:")) continue          // ÐºÐ¾Ð¼Ð¼ÐµÐ½ÑÐ°ÑÐ¸Ð¸ Â«: queued position=NÂ» Ð¿ÑÐ¾Ð¿ÑÑÐºÐ°ÐµÐ¼
                 val payload = line.removePrefix("data:").trim()
                 if (payload == "[DONE]") break
                 val o = try { JSONObject(payload) } catch (_: Throwable) { continue }
-                o.optJSONObject("error")?.let { throw RemoteError(500, it.optString("message", "ошибка сервера")) }
+                o.optJSONObject("error")?.let { throw RemoteError(500, it.optString("message", "Ð¾ÑÐ¸Ð±ÐºÐ° ÑÐµÑÐ²ÐµÑÐ°")) }
                 o.optJSONObject("timings")?.let { timings = it }
                 val ch = o.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 if (!ch.isNull("finish_reason")) finish = ch.optString("finish_reason", finish)
@@ -219,7 +220,7 @@ object Remote {
         return RResult(text.toString(), list, finish, timings)
     }
 
-    // ---------- состояние сервера ----------
+    // ---------- ÑÐ¾ÑÑÐ¾ÑÐ½Ð¸Ðµ ÑÐµÑÐ²ÐµÑÐ° ----------
 
     private fun healthUrl(ctx: Context) = base(ctx).removeSuffix("/v1") + "/health"
 
@@ -237,27 +238,48 @@ object Remote {
         }
     }
 
-    /** Короткий статус для главного экрана; заодно запоминает реальное окно модели сервера. */
+    /** ÐÐ¾ÑÐ¾ÑÐºÐ¸Ð¹ ÑÑÐ°ÑÑÑ Ð´Ð»Ñ Ð³Ð»Ð°Ð²Ð½Ð¾Ð³Ð¾ ÑÐºÑÐ°Ð½Ð°; Ð·Ð°Ð¾Ð´Ð½Ð¾ Ð·Ð°Ð¿Ð¾Ð¼Ð¸Ð½Ð°ÐµÑ ÑÐµÐ°Ð»ÑÐ½Ð¾Ðµ Ð¾ÐºÐ½Ð¾ Ð¼Ð¾Ð´ÐµÐ»Ð¸ ÑÐµÑÐ²ÐµÑÐ°. */
     fun refreshHealth(ctx: Context): String = try {
         Net.check(ctx, healthUrl(ctx))
         val (code, txt) = get(healthUrl(ctx), null)
-        if (code != 200) "Сервер ответил HTTP $code"
+        if (code != 200) "Ð¡ÐµÑÐ²ÐµÑ Ð¾ÑÐ²ÐµÑÐ¸Ð» HTTP $code"
         else {
             val o = JSONObject(txt)
-            if (o.optBoolean("ready")) {
+            val llama = o.optString("status") == "ok"     // llama.cpp Ð¾ÑÐ²ÐµÑÐ°ÐµÑ Ð½Ð° /health ÑÐ°Ðº: {"status":"ok"}
+            if (o.optBoolean("ready") || llama) {
                 AgentRuntime.window = o.optInt("window", 0)
                 sessionOk = o.optBoolean("session", false)
-                "Сервер: готов (окно ${AgentRuntime.window} ток.)"
+                audioOk = true
+                if (llama) readLlamaProps(ctx)
+                "Ð¡ÐµÑÐ²ÐµÑ: Ð³Ð¾ÑÐ¾Ð² (Ð¾ÐºÐ½Ð¾ ${AgentRuntime.window} ÑÐ¾Ðº.)" + (if (llama) " Â· llama.cpp" else "")
             } else {
                 AgentRuntime.window = 0
-                "Сервер: модель не готова (${o.optString("model")})"
+                "Ð¡ÐµÑÐ²ÐµÑ: Ð¼Ð¾Ð´ÐµÐ»Ñ Ð½Ðµ Ð³Ð¾ÑÐ¾Ð²Ð° (${o.optString("model")})"
             }
         }
     } catch (e: Throwable) {
-        "Сервер недоступен: ${e.message}"
+        "Ð¡ÐµÑÐ²ÐµÑ Ð½ÐµÐ´Ð¾ÑÑÑÐ¿ÐµÐ½: ${e.message}"
     }
 
-    /** Подробная проверка для экрана настроек: состояние, ключ, очередь. */
+    /** llama.cpp: ÑÐ°Ð·Ð¼ÐµÑ Ð¾ÐºÐ½Ð° Ð¸ Ð¿Ð¾Ð´Ð´ÐµÑÐ¶ÐºÐ° Ð·Ð²ÑÐºÐ° Ð¸Ð· /props (ÐµÑÐ»Ð¸ ÑÐµÑÐ²ÐµÑ Ð¸Ñ ÑÐ¾Ð¾Ð±ÑÐ°ÐµÑ). */
+    private fun readLlamaProps(ctx: Context) {
+        try {
+            val (code, txt) = get(base(ctx).removeSuffix("/v1") + "/props", key(ctx))
+            if (code != 200) return
+            val o = JSONObject(txt)
+            val n = o.optJSONObject("default_generation_settings")?.optInt("n_ctx", 0) ?: 0
+            AgentRuntime.window = if (n > 0) n else o.optInt("n_ctx", 0)
+            val m = o.optJSONObject("modalities")
+            audioOk = when {
+                m != null && m.has("audio") -> m.optBoolean("audio")
+                o.has("audio") -> o.optBoolean("audio")
+                else -> true
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** ÐÐ¾Ð´ÑÐ¾Ð±Ð½Ð°Ñ Ð¿ÑÐ¾Ð²ÐµÑÐºÐ° Ð´Ð»Ñ ÑÐºÑÐ°Ð½Ð° Ð½Ð°ÑÑÑÐ¾ÐµÐº: ÑÐ¾ÑÑÐ¾ÑÐ½Ð¸Ðµ, ÐºÐ»ÑÑ, Ð¾ÑÐµÑÐµÐ´Ñ. */
     fun checkText(ctx: Context): String {
         val sb = StringBuilder(refreshHealth(ctx))
         try {
@@ -267,14 +289,12 @@ object Remote {
             when (code) {
                 200 -> {
                     val o = JSONObject(txt)
-                    sb.append("\nКлюч принят. Ожидают в очереди: ${o.optJSONArray("waiting")?.length() ?: 0}")
-                    sb.append(if (o.isNull("running")) ", сейчас свободен" else ", сейчас занят")
-                }
-                401 -> sb.append("\nКлюч не подошёл (HTTP 401): проверьте ключ клиента")
-                else -> sb.append("\n/queue вернул HTTP $code")
+                    sb.append("\nÐÐ»ÑÑ Ð¿ÑÐ¸Ð½ÑÑ. ÐÐ¶Ð¸Ð´Ð°ÑÑ Ð² Ð¾ÑÐµÑÐµÐ´Ð¸: ${o.optJSONArray("waiting")?.length() ?: 0}")
+                    sb.append(if (o.isNull("running")) ", ÑÐµÐ¹ÑÐ°Ñ ÑÐ²Ð¾Ð±Ð¾Ð´ÐµÐ½" else ", ÑÐµÐ¹ÑÐ°Ñ Ð·Ð°Ð½ÑÑ")
+                       sb.append(if (o.isNull("running")) ", ÑÐµÐ¹ÑÐ°Ñ ÑÐ²Ð¾Ð±Ð¾Ð´ÐµÐ½" else ", ÑÐµÐ¹ÑÐ°Ñ Ð·Ð°Ð½ÑÑ")
             }
         } catch (e: Throwable) {
-            sb.append("\nОчередь недоступна: ${e.message}")
+            sb.append("\nÐ¡ÐµÑÐ²ÐµÑ Ð½ÐµÐ´Ð¾ÑÑÑÐ¿ÐµÐ½: ${e.message}")
         }
         return sb.toString()
     }
