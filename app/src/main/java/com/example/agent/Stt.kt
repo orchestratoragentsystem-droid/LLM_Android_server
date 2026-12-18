@@ -9,6 +9,11 @@ import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
 
+/** Vosk не рассчитан на одновременные вызовы из разных потоков: все обращения идут под этой блокировкой. */
+object VoskLock {
+    val lock = Any()
+}
+
 /** Общая офлайн-модель Vosk: для имени-активации и для расшифровки голосовых сообщений. */
 object Stt {
     @Volatile private var model: Model? = null
@@ -33,17 +38,19 @@ object Stt {
     suspend fun transcribe(ctx: Context, pcm: ByteArray, say: (String) -> Unit = {}): String = try {
         val m = model(ctx, say)
         withContext(Dispatchers.Default) {
-            val r = Recognizer(m, 16000f)
-            try {
-                var off = 0
-                while (off < pcm.size) {
-                    val n = minOf(8000, pcm.size - off)
-                    r.acceptWaveForm(pcm.copyOfRange(off, off + n), n)
-                    off += n
+            synchronized(VoskLock.lock) {
+                val r = Recognizer(m, 16000f)
+                try {
+                    var off = 0
+                    while (off < pcm.size) {
+                        val n = minOf(8000, pcm.size - off)
+                        r.acceptWaveForm(pcm.copyOfRange(off, off + n), n)
+                        off += n
+                    }
+                    JSONObject(r.finalResult).optString("text")
+                } finally {
+                    r.close()
                 }
-                JSONObject(r.finalResult).optString("text")
-            } finally {
-                r.close()
             }
         }
     } catch (t: Throwable) {
