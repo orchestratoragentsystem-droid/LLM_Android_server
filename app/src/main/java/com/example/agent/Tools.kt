@@ -59,7 +59,7 @@ object Tools {
 
     /** Имена всех включённых инструментов (для команды /tools в чате: модель их перечисляет плохо). */
     fun listText(ctx: Context): String {
-        val phone = if (Settings.toolsOn(ctx)) ToolRegistry.builtin(ctx).map { it.name } else emptyList()
+        val phone = ToolRegistry.enabledBuiltin(ctx).map { it.name }
         val ext = McpManager.tools(ctx).map { it.name }
         val all = phone + ext
         if (all.isEmpty()) return "Инструменты не включены."
@@ -83,8 +83,13 @@ object Tools {
 object ToolRegistry {
 
     /** Все включённые инструменты: встроенные (если не выключены) и внешние (MCP, Android-агент). */
-    fun enabled(ctx: Context): List<AgentTool> =
-        (if (Settings.toolsOn(ctx)) builtin(ctx) else emptyList()) + McpManager.tools(ctx)
+    fun enabledBuiltin(ctx: Context): List<AgentTool> {
+        if (!Settings.toolsOn(ctx)) return emptyList()
+        val off = Settings.builtinOff(ctx)
+        return builtin(ctx).filter { it.name !in off }
+    }
+
+    fun enabled(ctx: Context): List<AgentTool> = enabledBuiltin(ctx) + McpManager.tools(ctx)
 
     fun builtin(ctx: Context): List<AgentTool> {
         fun launch(i: Intent): String = try {
