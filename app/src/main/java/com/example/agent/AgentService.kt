@@ -26,6 +26,7 @@ class AgentService : Service() {
         super.onCreate()
         Notifs.ensureChannel(this)
         Notifs.agentAlive = true
+        EventHub.prepare(this)
         Notifs.model = "Запуск…"
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
         ServiceCompat.startForeground(this, Notifs.ID, Notifs.build(this), type)
