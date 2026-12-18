@@ -189,9 +189,10 @@ class ChatActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= 33) need += Manifest.permission.POST_NOTIFICATIONS
         perms.launch(need.toTypedArray())
     }
+
     override fun onResume() {
         super.onResume()
-        if (::adapter.isInitialized) adapter.notifyDataSetChanged()
+        if (::adapter.isInitialized) adapter.notifyDataSetChanged()   // настройка «показывать время» могла измениться
         refreshAction()
         renderSubtitle()
     }
@@ -347,7 +348,7 @@ class ChatActivity : AppCompatActivity() {
             refreshAction()
             lifecycleScope.launch {
                 val pcm = recorder.stop()
-                if (pcm.size < 8000) return@launch
+                if (pcm.size < 8000) return@launch    // меньше 0,25 с — случайное нажатие
                 val text = Stt.transcribe(this@ChatActivity, pcm) { Chat.note(it) }
                 val att = takePending()
                 val user = ChatMsg(
@@ -387,6 +388,7 @@ class ChatActivity : AppCompatActivity() {
             .setNegativeButton("Отмена", null)
             .show()
     }
+
     // ---------- камера и галерея ----------
 
     private fun showAttachMenu(anchor: View) {
