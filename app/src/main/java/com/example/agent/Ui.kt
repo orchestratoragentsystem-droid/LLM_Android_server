@@ -81,6 +81,7 @@ object Ui {
         setOnClickListener { onClick() }
     }
 }
+
 /** Вместо кнопки в режиме «по имени»: показывает уровень сигнала, по нажатию включает/выключает слушание. */
 class LevelView(ctx: Context) : View(ctx) {
     var active = false
