@@ -100,7 +100,7 @@ class ListenService : Service() {
             AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate) * 2)
         check(ar.state == AudioRecord.STATE_INITIALIZED) { "микрофон недоступен" }
 
-        var rec = Recognizer(model, rate.toFloat())
+        val rec = synchronized(VoskLock.lock) { Recognizer(model, rate.toFloat()) }
         val utt = ByteArrayOutputStream()
         val chunk = ByteArray(3200)                 // 100 мс
         val preRoll = 32000                         // 1 с перед речью
@@ -120,12 +120,12 @@ class ListenService : Service() {
                 if (Speaker.isBusy()) { muted = true; Level.level.value = 0f; continue }
                 if (muted) {
                     muted = false
-                    rec.close(); rec = Recognizer(model, rate.toFloat())
+                    resetRec(rec)
                     utt.reset(); speechActive = false
                 }
                 if (needReset) {
                     needReset = false
-                    rec.close(); rec = Recognizer(model, rate.toFloat())
+                    resetRec(rec)
                     utt.reset(); speechActive = false
                     status("Слушаю. Имя: «${Settings.wakeName(this)}»")
                 }
@@ -138,13 +138,13 @@ class ListenService : Service() {
 
                 utt.write(chunk, 0, n)
                 if (utt.size() > rate * 2 * 25) {   // защита: не больше 25 с
-                    rec.close(); rec = Recognizer(model, rate.toFloat())
+                    resetRec(rec)
                     utt.reset(); speechActive = false
                     continue
                 }
 
-                if (rec.acceptWaveForm(chunk, n)) {
-                    val text = JSONObject(rec.result).optString("text")
+                if (feed(rec, chunk, n)) {
+                    val text = finalText(rec)
                     val pcm = utt.toByteArray()
                     utt.reset(); speechActive = false
                     if (text.isBlank()) continue
@@ -162,12 +162,12 @@ class ListenService : Service() {
                             deadline = SystemClock.elapsedRealtime() + 8000
                             beep()
                             status("Слушаю команду…")
-                            rec.close(); rec = Recognizer(model, rate.toFloat())
+                            resetRec(rec)
                             utt.reset(); speechActive = false
                         }
                     }
                 } else {
-                    speechActive = JSONObject(rec.partialResult).optString("partial").isNotBlank()
+                    speechActive = partialText(rec).isNotBlank()
                     if (!speechActive && utt.size() > preRoll) {
                         val b = utt.toByteArray()
                         utt.reset(); utt.write(b, b.size - preRoll, preRoll)
@@ -177,9 +177,21 @@ class ListenService : Service() {
         } finally {
             runCatching { ar.stop() }
             ar.release()
-            rec.close()   // общую модель Vosk не закрываем
+            synchronized(VoskLock.lock) { rec.close() }   // общую модель Vosk не закрываем
         }
     }
+
+    // Все обращения к распознавателю идут под общей блокировкой (Vosk не потокобезопасен)
+    private fun feed(r: Recognizer, buf: ByteArray, n: Int): Boolean =
+        synchronized(VoskLock.lock) { r.acceptWaveForm(buf, n) }
+
+    private fun finalText(r: Recognizer): String =
+        synchronized(VoskLock.lock) { JSONObject(r.result).optString("text") }
+
+    private fun partialText(r: Recognizer): String =
+        synchronized(VoskLock.lock) { JSONObject(r.partialResult).optString("partial") }
+
+    private fun resetRec(r: Recognizer) = synchronized(VoskLock.lock) { r.reset() }
 
     private fun dispatch(pcm: ByteArray, text: String) {
         busy = true
