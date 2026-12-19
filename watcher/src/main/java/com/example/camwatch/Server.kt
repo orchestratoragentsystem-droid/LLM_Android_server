@@ -68,6 +68,7 @@ object Server {
             else {
                 val o = JSONObject(c.inputStream.bufferedReader().readText())
                 if (o.optBoolean("ready")) "Сервер готов (окно ${o.optInt("window")} ток.)"
+                else if (o.optString("status") == "ok") "Сервер готов (llama.cpp)"
                 else "Сервер доступен, модель не готова: ${o.optString("model")}"
             }
         } finally {
