@@ -3,10 +3,12 @@ package com.example.camwatch
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.widget.TextViewCompat
 
 /** Небольшой набор готовых элементов, чтобы экраны выглядели единообразно. */
 object Ui {
@@ -59,6 +61,20 @@ object Ui {
         setTypeface(null, Typeface.BOLD)
         background = bg(ctx, color, 10)
         setPadding(dp(ctx, 9), dp(ctx, 3), dp(ctx, 9), dp(ctx, 3))
+    }
+
+    /** Кнопка для ряда одинаковых кнопок: одна строка, текст сам сжимается и не переносится. Высоту задаёт контейнер. */
+    fun rowButton(ctx: Context, label: String) = Button(ctx).apply {
+        text = label
+        isAllCaps = false
+        maxLines = 1
+        setTextColor(TEXT)
+        background = bg(ctx, LIGHT, 10)
+        stateListAnimator = null
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(ctx, 4), 0, dp(ctx, 4), 0)
+        TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 10, 14, 1, TypedValue.COMPLEX_UNIT_SP)
     }
 
     fun button(ctx: Context, label: String, primary: Boolean = false, onClick: () -> Unit) = Button(ctx).apply {
