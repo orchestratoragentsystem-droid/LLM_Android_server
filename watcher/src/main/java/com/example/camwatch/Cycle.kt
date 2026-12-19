@@ -86,7 +86,12 @@ object Cycle {
     /** Замер: сколько ушло на кадры, на запрос, и данные сервера (очередь, работа модели, режим диалога). */
     private fun stats(capMs: Long, askMs: Long, t: JSONObject?, mem: String): String {
         val sb = StringBuilder("⏱ кадры ${sec(capMs)} с · запрос ${sec(askMs)} с")
-        if (t != null) {
+        if (t != null && t.has("prompt_ms")) {
+            // llama.cpp: точное разделение обработки запроса и генерации
+            sb.append(" (обработка ${sec(t.optDouble("prompt_ms", 0.0).toLong())} с, ${t.optInt("prompt_n")} ток.")
+            if (t.optInt("cache_n") > 0) sb.append(", из кэша ${t.optInt("cache_n")}")
+            sb.append(", генерация ${sec(t.optDouble("predicted_ms", 0.0).toLong())} с, ${t.optInt("predicted_n")} ток.)")
+        } else if (t != null) {
             sb.append(" (очередь ${sec(t.optLong("queue_ms"))} с, модель ${sec(t.optLong("run_ms"))} с")
             if (!t.isNull("ttft_ms")) sb.append(", до первого слова ${sec(t.optLong("ttft_ms"))} с")
             when (t.optString("mode")) {
@@ -163,10 +168,10 @@ object Cycle {
                     parts.put(image(Capture.toModelSize(ctx, file.readBytes())))
                     shown++
                     histFrames++
-                }
+                  }
             }
             msgs.put(JSONObject().put("role", "user").put("content", parts))
-            msgs.put(JSONObject().put("role", "assistant").put("content", h.a.ifBlank { "(без текста)" }))
+            msgs.put(JSONObject().put("role", "assistant").put("content", h.a.ifBlank { ""ееетекста)" }))
         }
 
         val parts = JSONArray()
@@ -174,9 +179,9 @@ object Cycle {
             val cond = when (c.alarmOn) {
                 "yes" -> "Тревога, если ответ ДА."
                 "no" -> "Тревога, если ответ НЕТ."
-                else -> "Тревогу не поднимай, только отвечай."
+                else -> "Тревогга не поднимай, только отвечай."
             }
-            parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} ${cond}" +
+            parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} $cond" +
                 if (fr.size > 1) " Ниже ${fr.size} текущих кадров подряд." else " Ниже текущий кадр."))
             fr.forEach { parts.put(image(it.model)) }
         }
@@ -186,7 +191,7 @@ object Cycle {
 
         val tAsk0 = SystemClock.elapsedRealtime()
         val reply = Server.ask(ctx, key, msgs, if (useTools) toolsJson() else null)
-        val memInfo = if (mem == "off") "память: нет" else "память: прошлых проверок ${past.size}, кадров ${histFrames}"
+        val memInfo = if (mem == "off") "память: нет" else "память: прошлых проверок ${past.size}, кадров $histFrames"
         val statsText = stats(capMs, SystemClock.elapsedRealtime() - tAsk0, reply.timings, memInfo)
 
         val alarms = HashMap<String, String>()
