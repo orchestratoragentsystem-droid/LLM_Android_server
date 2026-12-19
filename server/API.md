@@ -12,7 +12,7 @@
 ## Что принимает `messages[].content`
 Строка или массив частей:
 - `{"type":"text","text":"..."}`
-- `{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}` — большие фото уменьшаются до 1024 px.
+- `{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,..."}}` — изображения крупнее 1600 px по длинной стороне уменьшаются, остальные идут как есть.
 - `{"type":"input_audio","input_audio":{"data":"<base64>","format":"wav"}}` — wav, mp3, flac; для сырого
   PCM: `"format":"pcm16","sample_rate":16000`.
 - `{"type":"video_url","video_url":{"url":"data:video/mp4;base64,...","frames":6,"max_side":448}}` —
@@ -52,3 +52,9 @@ curl -s http://127.0.0.1:8760/v1/chat/completions -H "Authorization: Bearer $KEY
 # очередь
 curl -s http://127.0.0.1:8760/queue -H "Authorization: Bearer $KEY"
 ```
+
+## Замеры времени
+В ответе (в конце потока: в последнем куске) есть поле `timings`:
+`queue_ms` (ожидание в очереди), `run_ms` (работа модели: обработка запроса + ответ), `ttft_ms` (до первого слова;
+есть только в потоковом режиме, иначе `null`), `mode` (`delta` — диалог продолжен, `cache` — кэш диалога попал,
+`rebuild` — диалог пересобран), `prompt_tokens_est` и `completion_tokens_est` (оценка).
