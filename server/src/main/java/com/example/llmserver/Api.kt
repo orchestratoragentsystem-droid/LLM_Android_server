@@ -30,7 +30,7 @@ object Api {
             }
             if (req.method == "GET" && req.path == "/health") {
                 res.json(200, JSONObject().put("ok", true).put("model", Llm.status.value)
-                    .put("ready", Llm.ready).put("window", Llm.window).toString())
+                    .put("ready", Llm.ready).put("window", Llm.window).put("session", true).toString())
                 return
             }
             val client = authorize(ctx, req)
@@ -90,13 +90,17 @@ object Api {
 
     private fun chat(client: Client, req: HttpRequest, res: HttpResponse) {
         val cr = Convert.parse(String(req.body, Charsets.UTF_8))
+        cr.session = req.headers["x-session"]
+        cr.delta = req.headers["x-mode"] == "delta"
+        cr.seq = req.headers["x-seq"]?.toIntOrNull() ?: 0
+        cr.conf = req.headers["x-conf"]
         val audioKb = cr.msgs.sumOf { m -> m.parts.filter { it.kind == "audio" }.sumOf { it.bytes?.size ?: 0 } } / 1024
         val images = cr.msgs.sumOf { m -> m.parts.count { it.kind == "image" } }
         ServerLog.add("${client.name}: запрос: сообщений ${cr.msgs.size}, звук $audioKb КБ, картинок $images, " +
-            "инструментов ${cr.tools.size}, stream=${cr.stream}")
+            "инструментов ${cr.tools.size}, stream=${cr.stream}, режим=${if (cr.delta) "delta" else "full"}")
         if (!Llm.ready) throw BadReq(503, "модель не загружена (${Llm.status.value})")
         val est = Convert.estimate(cr)
-        if (est > Llm.window - 300) {
+        if (!cr.delta && est > Llm.window - 300) {
             throw BadReq(400, "context_length_exceeded: запрос около $est токенов, окно модели ${Llm.window}")
         }
 
@@ -144,6 +148,7 @@ object Api {
                         .put("usage", JSONObject().put("prompt_tokens", ev.promptTokens)
                             .put("completion_tokens", ev.completionTokens)
                             .put("total_tokens", ev.promptTokens + ev.completionTokens))
+                        .put("timings", timingsJson(ev))
                     res.json(200, body.toString())
                     return
                 }
@@ -155,11 +160,12 @@ object Api {
         res.startSse()
         var roleSent = false
         var lastPing = 0L
-        fun chunk(delta: JSONObject, finish: String?): String {
+        fun chunk(delta: JSONObject, finish: String?, timings: JSONObject? = null): String {
             val ch = JSONObject().put("index", 0).put("delta", delta)
                 .put("finish_reason", finish ?: JSONObject.NULL)
             return JSONObject().put("id", id).put("object", "chat.completion.chunk").put("created", created)
-                .put("model", model).put("choices", JSONArray().put(ch)).toString()
+                .put("model", model).put("choices", JSONArray().put(ch))
+                .also { if (timings != null) it.put("timings", timings) }.toString()
         }
         fun role() {
             if (!roleSent) {
@@ -189,7 +195,7 @@ object Api {
                 }
                 is Ev.Done -> {
                     role()
-                    res.sseData(chunk(JSONObject(), ev.finish))
+                    res.sseData(chunk(JSONObject(), ev.finish, timingsJson(ev)))
                     res.sseData("[DONE]")
                     res.endSse()
                     return
@@ -197,6 +203,13 @@ object Api {
             }
         }
     }
+
+    /** Замеры для клиента: очередь, работа модели (обработка + ответ), время до первого слова (только в потоке). */
+    private fun timingsJson(ev: Ev.Done): JSONObject = JSONObject()
+        .put("queue_ms", ev.queueMs).put("run_ms", ev.runMs)
+        .put("ttft_ms", if (ev.ttftMs >= 0) ev.ttftMs else JSONObject.NULL)
+        .put("mode", ev.mode)
+        .put("prompt_tokens_est", ev.promptTokens).put("completion_tokens_est", ev.completionTokens)
 
     private fun callsJson(calls: List<TC>, withIndex: Boolean): JSONArray {
         val a = JSONArray()
