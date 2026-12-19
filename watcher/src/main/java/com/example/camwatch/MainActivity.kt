@@ -349,9 +349,9 @@ class MainActivity : AppCompatActivity() {
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun b(label: String, f: (View) -> Unit) {
-            val v = Ui.button(this, label) {}
+            val v = Ui.rowButton(this, label)
             v.setOnClickListener { f(v) }
-            buttons.addView(v, Ui.lp(this, 0, WRAP, 0, 0, 6, 0).apply { weight = 1f })
+            buttons.addView(v, Ui.lp(this, 0, dp(44), 0, 0, 6, 0).apply { weight = 1f })
         }
         b("Кадр") { previewFrame(c) }
         b("Проверить") { checkNow(c) }
@@ -379,6 +379,7 @@ class MainActivity : AppCompatActivity() {
                 show()
             }
         }
+        (buttons.getChildAt(buttons.childCount - 1).layoutParams as LinearLayout.LayoutParams).rightMargin = 0
         card.addView(buttons, Ui.lp(this, MATCH, WRAP, 0, 10, 0, 0))
         return card
     }
