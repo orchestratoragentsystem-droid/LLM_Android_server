@@ -10,7 +10,10 @@ import kotlin.concurrent.withLock
 sealed class Ev {
     class Delta(val text: String) : Ev()
     class Calls(val calls: List<TC>) : Ev()
-    class Done(val finish: String, val promptTokens: Int, val completionTokens: Int) : Ev()
+    class Done(
+        val finish: String, val promptTokens: Int, val completionTokens: Int,
+        val queueMs: Long = 0, val runMs: Long = 0, val ttftMs: Long = -1, val mode: String = "",
+    ) : Ev()
     class Err(val code: Int, val message: String) : Ev()
 }
 
