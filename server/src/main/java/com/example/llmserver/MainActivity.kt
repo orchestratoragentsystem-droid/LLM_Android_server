@@ -116,6 +116,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { ServerLog.lines.collect { logView.text = it.joinToString("\n") } }
         lifecycleScope.launch { while (true) { delay(2000); renderQueue() } }
     }
+
     private fun versionText(): String = try {
         val p = packageManager.getPackageInfo(packageName, 0)
         "сборка №${p.longVersionCode} · v${p.versionName}"
@@ -218,6 +219,7 @@ class MainActivity : AppCompatActivity() {
         }
         queueView.text = sb.toString()
     }
+
     private fun localIps(): List<String> = try {
         NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
             .filter { !it.isLoopbackAddress && it.hostAddress?.contains(':') == false }
@@ -343,6 +345,7 @@ class MainActivity : AppCompatActivity() {
         g.setOnCheckedChangeListener { _, id -> Cfg.putStr(this, key, options[id - base].first) }
         card.addView(g)
     }
+
     private fun settingsPage(): ScrollView = page {
         val ctx = this@MainActivity
 
