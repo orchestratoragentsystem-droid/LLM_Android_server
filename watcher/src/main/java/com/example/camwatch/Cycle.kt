@@ -25,7 +25,7 @@ object Cycle {
         "(camera, reason); если всё спокойно, вызови инструмент all_clear (camera, note). " +
         "Условие тревоги указано в вопросе к камере."
 
-    private val yn = Regex("(?<![\\p{L}])(да|нет)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+    private val yn = Regex("(?<![\p{L}])(да|нет)(?![\p{L}])", RegexOption.IGNORE_CASE)
 
     fun runDue(ctx: Context): String = synchronized(lock) { run(ctx, null) }
     fun runNow(ctx: Context, camId: String): String = synchronized(lock) { run(ctx, camId) }
@@ -168,10 +168,10 @@ object Cycle {
                     parts.put(image(Capture.toModelSize(ctx, file.readBytes())))
                     shown++
                     histFrames++
-                  }
+                }
             }
             msgs.put(JSONObject().put("role", "user").put("content", parts))
-            msgs.put(JSONObject().put("role", "assistant").put("content", h.a.ifBlank { ""ееетекста)" }))
+            msgs.put(JSONObject().put("role", "assistant").put("content", h.a.ifBlank { "(без текста)" }))
         }
 
         val parts = JSONArray()
@@ -179,9 +179,9 @@ object Cycle {
             val cond = when (c.alarmOn) {
                 "yes" -> "Тревога, если ответ ДА."
                 "no" -> "Тревога, если ответ НЕТ."
-                else -> "Тревогга не поднимай, только отвечай."
+                else -> "Тревогу не поднимай, только отвечай."
             }
-            parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} $cond" +
+            parts.put(text("Камера «${c.name}». Вопрос: ${c.prompt.trim()} ${cond}" +
                 if (fr.size > 1) " Ниже ${fr.size} текущих кадров подряд." else " Ниже текущий кадр."))
             fr.forEach { parts.put(image(it.model)) }
         }
@@ -191,7 +191,7 @@ object Cycle {
 
         val tAsk0 = SystemClock.elapsedRealtime()
         val reply = Server.ask(ctx, key, msgs, if (useTools) toolsJson() else null)
-        val memInfo = if (mem == "off") "память: нет" else "память: прошлых проверок ${past.size}, кадров $histFrames"
+        val memInfo = if (mem == "off") "память: нет" else "память: прошлых проверок ${past.size}, кадров ${histFrames}"
         val statsText = stats(capMs, SystemClock.elapsedRealtime() - tAsk0, reply.timings, memInfo)
 
         val alarms = HashMap<String, String>()
