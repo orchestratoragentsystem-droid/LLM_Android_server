@@ -25,7 +25,13 @@ class ChatReq(
     val temperature: Double?,
     val topP: Double?,
     val model: String,
-)
+) {
+    // Заголовки режима сессии (расширение): продолжение диалога без повторной отправки истории
+    var session: String? = null
+    var delta = false
+    var seq = 0
+    var conf: String? = null
+}
 
 /** Заглушка для LiteRT: ручной режим, execute() сервер не вызывает. */
 class StubTool(private val spec: String) : OpenApiTool {
