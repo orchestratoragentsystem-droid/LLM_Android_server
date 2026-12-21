@@ -1,5 +1,7 @@
+# Build artifacts
 *.iml
 .gradle/
+.kotlin/
 build/
 local.properties
 .idea/
@@ -8,3 +10,24 @@ captures/
 *.litertlm
 *.apk
 app/src/main/assets/vosk-*.zip
+
+# APKs in output
+output/*.apk
+
+# Keystore
+*.keystore
+*.jks
+
+# Temp folders
+inbox/
+uploads/
+screenshots/
+memory/
+
+# System files
+project.yaml
+project.yaml.bak
+struct
+totp_gen.py
+github-recovery-codes.txt
+clear_TMP_IN_project.bat
